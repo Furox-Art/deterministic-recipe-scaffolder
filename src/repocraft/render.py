@@ -63,13 +63,20 @@ def render_project(
         destinations.append(destination)
         if dry_run:
             continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise RenderError(
+                f"cannot create directory {destination.parent}: {error}"
+            ) from error
         if is_template:
             text = template_environment().get_template(source).render(**context)
-            destination.write_text(text, encoding="utf-8", newline="\n")
         else:
             text = (TEMPLATES / source).read_text(encoding="utf-8")
+        try:
             destination.write_text(text, encoding="utf-8", newline="\n")
+        except OSError as error:
+            raise RenderError(f"cannot write {destination}: {error}") from error
     return destinations
 
 

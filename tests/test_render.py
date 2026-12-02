@@ -102,6 +102,14 @@ def test_file_output_path_is_refused(tmp_path: Path) -> None:
         render_project(load_spec(FIXTURES / "library.yaml"), output)
 
 
+def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("content", encoding="utf-8")
+
+    with pytest.raises(RenderError, match="cannot create directory"):
+        render_project(load_spec(FIXTURES / "library.yaml"), blocker / "project")
+
+
 def test_python_floor_controls_classifiers_and_target(tmp_path: Path) -> None:
     output = tmp_path / "project"
     render_project(_spec(python=">=3.13"), output)

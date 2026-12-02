@@ -247,6 +247,14 @@ def test_file_output_path_is_refused(tmp_path: Path) -> None:
         write_files(_default_files("fibonacci"), output)
 
 
+def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("content", encoding="utf-8")
+
+    with pytest.raises(RecipeError, match="cannot create output directory"):
+        write_files(_default_files("fibonacci"), blocker / "snippet")
+
+
 def test_existing_file_is_not_overwritten(tmp_path: Path) -> None:
     output = tmp_path / "out"
     output.mkdir()

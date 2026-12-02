@@ -147,9 +147,15 @@ def write_files(
         raise RecipeError(f"refusing to overwrite {existing[0]}")
     if dry_run:
         return targets
-    output.mkdir(parents=True, exist_ok=True)
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RecipeError(f"cannot create output directory {output}: {error}") from error
     for file, target in zip(files, targets, strict=True):
-        target.write_text(file.content, encoding="utf-8", newline="\n")
+        try:
+            target.write_text(file.content, encoding="utf-8", newline="\n")
+        except OSError as error:
+            raise RecipeError(f"cannot write {target}: {error}") from error
     return targets
 
 
