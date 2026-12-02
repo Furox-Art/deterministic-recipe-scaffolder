@@ -3,7 +3,7 @@
 
 const { spawnSync } = require('node:child_process');
 const { name, version } = require('../../package.json');
-const pythonPackage = 'repocraft';
+const pythonPackage = 'deterministic-recipe-scaffolder';
 
 const override = process.env.REPOCRAFT_PYTHON;
 const interpreters = override

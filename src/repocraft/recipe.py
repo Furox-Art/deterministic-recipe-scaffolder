@@ -16,12 +16,14 @@ from jsonschema import Draft202012Validator
 
 from repocraft.errors import RecipeError
 from repocraft.render import template_environment
-from repocraft.yaml_loader import DuplicateKeyError, UniqueKeyLoader
+from repocraft.yaml_loader import DuplicateKeyError, UnhashableKeyError, UniqueKeyLoader
 
 if TYPE_CHECKING:
     from importlib.abc import Traversable
 
 _INTEGER = re.compile(r"-?[0-9]+")
+# Jinja resolves these names to its own literals, so templates could never read them.
+_JINJA_LITERALS = frozenset({"false", "none", "true"})
 
 
 @dataclass(frozen=True)
@@ -145,9 +147,15 @@ def write_files(
         raise RecipeError(f"refusing to overwrite {existing[0]}")
     if dry_run:
         return targets
-    output.mkdir(parents=True, exist_ok=True)
+    try:
+        output.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RecipeError(f"cannot create output directory {output}: {error}") from error
     for file, target in zip(files, targets, strict=True):
-        target.write_text(file.content, encoding="utf-8", newline="\n")
+        try:
+            target.write_text(file.content, encoding="utf-8", newline="\n")
+        except OSError as error:
+            raise RecipeError(f"cannot write {target}: {error}") from error
     return targets
 
 
@@ -167,6 +175,8 @@ def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) 
         data = yaml.load(entry.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
     except DuplicateKeyError as error:
         raise RecipeError(f"duplicate key {error.key!r} in recipe") from error
+    except UnhashableKeyError as error:
+        raise RecipeError(f"unhashable key {error.key!r} in recipe") from error
     except yaml.YAMLError as error:
         raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
     if not isinstance(data, dict):
@@ -197,6 +207,10 @@ def _parse_parameters(
 ) -> tuple[Parameter, ...]:
     parameters: list[Parameter] = []
     for name in sorted(raw):
+        if name in _JINJA_LITERALS:
+            raise RecipeError(
+                f"parameter {name!r} is a Jinja literal and cannot be used as a name"
+            )
         definition = raw[name]
         minimum: int = definition["minimum"]
         maximum: int = definition["maximum"]

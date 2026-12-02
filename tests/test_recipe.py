@@ -247,6 +247,24 @@ def test_file_output_path_is_refused(tmp_path: Path) -> None:
         write_files(_default_files("fibonacci"), output)
 
 
+def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
+    blocker = tmp_path / "blocker"
+    blocker.write_text("content", encoding="utf-8")
+
+    with pytest.raises(RecipeError, match="cannot create output directory"):
+        write_files(_default_files("fibonacci"), blocker / "snippet")
+
+
+def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(self: Path, *args: object, **kwargs: object) -> int:
+        raise OSError("denied")
+
+    monkeypatch.setattr(Path, "write_text", fail)
+
+    with pytest.raises(RecipeError, match="cannot write"):
+        write_files(_default_files("fibonacci"), tmp_path / "snippet")
+
+
 def test_existing_file_is_not_overwritten(tmp_path: Path) -> None:
     output = tmp_path / "out"
     output.mkdir()
@@ -297,6 +315,13 @@ def test_duplicate_key_is_rejected(tmp_path: Path) -> None:
     root = tmp_path / "recipes"
     _write_recipe(root, raw="schema_version: 1\nid: sample\nid: sample\n")
     with pytest.raises(RecipeError, match="duplicate key 'id'"):
+        load_recipes(root)
+
+
+def test_unhashable_key_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "recipes"
+    _write_recipe(root, raw="schema_version: 1\n? [a, b]\n: c\n")
+    with pytest.raises(RecipeError, match="unhashable key"):
         load_recipes(root)
 
 
@@ -360,6 +385,18 @@ def test_parameter_minimum_above_maximum_is_rejected(tmp_path: Path) -> None:
     root = tmp_path / "recipes"
     _write_recipe(root, data)
     with pytest.raises(RecipeError, match="minimum greater"):
+        load_recipes(root)
+
+
+@pytest.mark.parametrize("name", ["false", "none", "true"])
+def test_jinja_literal_parameter_name_is_rejected(tmp_path: Path, name: str) -> None:
+    data = _recipe_data()
+    data["parameters"] = {
+        name: {"type": "integer", "default": 3, "minimum": 1, "maximum": 10}
+    }
+    root = tmp_path / "recipes"
+    _write_recipe(root, data)
+    with pytest.raises(RecipeError, match="Jinja literal"):
         load_recipes(root)
 
 

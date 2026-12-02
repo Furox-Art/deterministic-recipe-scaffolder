@@ -68,6 +68,7 @@ def test_generated_project_passes_its_own_gates(
 
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join([str(site), str(project / "src")])
+    env["PYTEST_ADDOPTS"] = "-p pytest_cov"
     _run([sys.executable, "-m", "ruff", "check", "."], cwd=project, env=env)
     _run([sys.executable, "-m", "mypy"], cwd=project, env=env)
     _run([sys.executable, "-m", "pytest", "--junitxml=junit.xml"], cwd=project, env=env)
