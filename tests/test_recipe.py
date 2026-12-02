@@ -363,6 +363,18 @@ def test_parameter_minimum_above_maximum_is_rejected(tmp_path: Path) -> None:
         load_recipes(root)
 
 
+@pytest.mark.parametrize("name", ["false", "none", "true"])
+def test_jinja_literal_parameter_name_is_rejected(tmp_path: Path, name: str) -> None:
+    data = _recipe_data()
+    data["parameters"] = {
+        name: {"type": "integer", "default": 3, "minimum": 1, "maximum": 10}
+    }
+    root = tmp_path / "recipes"
+    _write_recipe(root, data)
+    with pytest.raises(RecipeError, match="Jinja literal"):
+        load_recipes(root)
+
+
 def test_parameter_with_equal_bounds_is_accepted(tmp_path: Path) -> None:
     data = _recipe_data()
     data["parameters"]["count"] = {

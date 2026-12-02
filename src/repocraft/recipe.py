@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from importlib.abc import Traversable
 
 _INTEGER = re.compile(r"-?[0-9]+")
+# Jinja resolves these names to its own literals, so templates could never read them.
+_JINJA_LITERALS = frozenset({"false", "none", "true"})
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,10 @@ def _parse_parameters(
 ) -> tuple[Parameter, ...]:
     parameters: list[Parameter] = []
     for name in sorted(raw):
+        if name in _JINJA_LITERALS:
+            raise RecipeError(
+                f"parameter {name!r} is a Jinja literal and cannot be used as a name"
+            )
         definition = raw[name]
         minimum: int = definition["minimum"]
         maximum: int = definition["maximum"]
