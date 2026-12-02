@@ -78,6 +78,7 @@ def test_duplicate_key_is_rejected() -> None:
         ({"schema_version": 2, "project": _valid_project()["project"]}, "schema_version"),
         ({"schema_version": 1}, "project"),
         (_valid_project(name="Bad Name"), "project.name"),
+        (_valid_project(name="trailing-"), "project.name"),
         (_valid_project(description="short"), "project.description"),
         (_valid_project(type="web"), "project.type"),
         (_valid_project(python=">=3.9"), "project.python"),
