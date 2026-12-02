@@ -311,7 +311,7 @@ Part of the Furox scientific-computing portfolio: independently versioned projec
 
 ## npm command
 
-Install the matching `repocraft` Python release in an active environment,
+Install the matching `deterministic-recipe-scaffolder` Python release in an active environment,
 then run `npm install -g deterministic-recipe-scaffolder`. The npm command launches
 the Python CLI. Set `REPOCRAFT_PYTHON` to its Python executable when needed.
 
