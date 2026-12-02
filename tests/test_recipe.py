@@ -308,6 +308,13 @@ def test_duplicate_key_is_rejected(tmp_path: Path) -> None:
         load_recipes(root)
 
 
+def test_unhashable_key_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "recipes"
+    _write_recipe(root, raw="schema_version: 1\n? [a, b]\n: c\n")
+    with pytest.raises(RecipeError, match="unhashable key"):
+        load_recipes(root)
+
+
 def test_missing_required_field_is_reported(tmp_path: Path) -> None:
     data = _recipe_data()
     del data["id"]

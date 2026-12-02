@@ -72,6 +72,12 @@ def test_duplicate_key_is_rejected() -> None:
         load_spec_text(text)
 
 
+def test_unhashable_key_is_rejected() -> None:
+    text = "schema_version: 1\nproject:\n  ? [a, b]\n  : c\n"
+    with pytest.raises(SpecError, match="unhashable key"):
+        load_spec_text(text)
+
+
 @pytest.mark.parametrize(
     ("data", "fragment"),
     [

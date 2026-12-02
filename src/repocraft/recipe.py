@@ -16,7 +16,7 @@ from jsonschema import Draft202012Validator
 
 from repocraft.errors import RecipeError
 from repocraft.render import template_environment
-from repocraft.yaml_loader import DuplicateKeyError, UniqueKeyLoader
+from repocraft.yaml_loader import DuplicateKeyError, UnhashableKeyError, UniqueKeyLoader
 
 if TYPE_CHECKING:
     from importlib.abc import Traversable
@@ -175,6 +175,8 @@ def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) 
         data = yaml.load(entry.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
     except DuplicateKeyError as error:
         raise RecipeError(f"duplicate key {error.key!r} in recipe") from error
+    except UnhashableKeyError as error:
+        raise RecipeError(f"unhashable key {error.key!r} in recipe") from error
     except yaml.YAMLError as error:
         raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
     if not isinstance(data, dict):

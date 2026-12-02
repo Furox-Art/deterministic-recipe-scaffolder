@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from repocraft.errors import SpecError
-from repocraft.yaml_loader import DuplicateKeyError, UniqueKeyLoader
+from repocraft.yaml_loader import DuplicateKeyError, UnhashableKeyError, UniqueKeyLoader
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema" / "spec.schema.json"
 
@@ -32,6 +32,8 @@ def load_spec_text(text: str) -> dict[str, Any]:
         data = yaml.load(text, Loader=UniqueKeyLoader)
     except DuplicateKeyError as error:
         raise SpecError(f"duplicate key {error.key!r} in spec") from error
+    except UnhashableKeyError as error:
+        raise SpecError(f"unhashable key {error.key!r} in spec") from error
     except yaml.YAMLError as error:
         raise SpecError(f"invalid YAML: {error}") from error
     if not isinstance(data, dict):
