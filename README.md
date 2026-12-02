@@ -3,6 +3,7 @@
 The PyPI distribution is `deterministic-recipe-scaffolder`; the CLI command remains `repocraft`. The legacy `repocraft` PyPI project is no longer updated.
 
 [![PyPI](https://img.shields.io/pypi/v/deterministic-recipe-scaffolder)](https://pypi.org/project/deterministic-recipe-scaffolder/)
+[![npm version](https://img.shields.io/npm/v/deterministic-recipe-scaffolder.svg)](https://www.npmjs.com/package/deterministic-recipe-scaffolder)
 
 Deterministic Python generation from validated input.
 
