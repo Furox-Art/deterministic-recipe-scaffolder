@@ -255,6 +255,16 @@ def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
         write_files(_default_files("fibonacci"), blocker / "snippet")
 
 
+def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(self: Path, *args: object, **kwargs: object) -> int:
+        raise OSError("denied")
+
+    monkeypatch.setattr(Path, "write_text", fail)
+
+    with pytest.raises(RecipeError, match="cannot write"):
+        write_files(_default_files("fibonacci"), tmp_path / "snippet")
+
+
 def test_existing_file_is_not_overwritten(tmp_path: Path) -> None:
     output = tmp_path / "out"
     output.mkdir()
