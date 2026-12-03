@@ -15,6 +15,22 @@ TESTS = Path(__file__).resolve().parent
 FIXTURES = TESTS / "fixtures"
 GOLDEN = TESTS / "golden"
 
+# A non-BMP character, a quote, a backslash, DEL, and control characters
+# that TOML forbids raw inside a basic string.
+_HOSTILE_DESCRIPTION = (
+    'A \U0001D11E clef, a "quote", a \\ backslash, '
+    "\x00\x01\x08\t\n\x0b\x0c\r\x1f\x7f and more."
+)
+_HOSTILE_AUTHOR = 'Ada "\U0001D11E" \\ \x7f\x1f'
+
+# The exact TOML basic strings the renderer must emit. Asserting the literal
+# keeps this test runnable on Python 3.10, which has no tomllib.
+_EXPECTED_DESCRIPTION = (
+    '"A \U0001D11E clef, a \\"quote\\", a \\\\ backslash, '
+    '\\u0000\\u0001\\b\\t\\n\\u000B\\f\\r\\u001F\\u007F and more."'
+)
+_EXPECTED_AUTHOR = '"Ada \\"\U0001D11E\\" \\\\ \\u007F\\u001F"'
+
 
 def _relative_files(root: Path) -> list[str]:
     return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
@@ -131,3 +147,28 @@ def test_python_floor_controls_classifiers_and_target(tmp_path: Path) -> None:
     assert '"Programming Language :: Python :: 3.13"' in pyproject
     assert '"Programming Language :: Python :: 3.12"' not in pyproject
     assert 'python-version: ["3.13", "3.14"]' in workflow
+
+
+def test_pyproject_toml_escapes_hostile_metadata(tmp_path: Path) -> None:
+    output = tmp_path / "project"
+    render_project(
+        _spec(description=_HOSTILE_DESCRIPTION, author=_HOSTILE_AUTHOR), output
+    )
+
+    text = (output / "pyproject.toml").read_text(encoding="utf-8")
+    assert f"description = {_EXPECTED_DESCRIPTION}" in text
+    assert f"authors = [{{ name = {_EXPECTED_AUTHOR} }}]" in text
+    assert "\U0001D11E" in text
+    assert "ud834" not in text
+
+
+def test_lone_surrogate_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "project"
+
+    with pytest.raises(RenderError, match="surrogate"):
+        render_project(
+            _spec(description="A lone \ud834 surrogate in the description."), output
+        )
+    assert not output.exists()

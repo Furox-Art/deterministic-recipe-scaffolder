@@ -106,6 +106,60 @@ def test_schema_violations_are_reported(data: dict[str, Any], fragment: str) -> 
     assert fragment in str(error.value)
 
 
+@pytest.mark.parametrize(
+    ("overrides", "fragment"),
+    [
+        ({"name": "sample-project\n"}, "project.name"),
+        ({"package": "sample_project\n"}, "project.package"),
+        ({"version": "0.1.0\n"}, "project.version"),
+        ({"type": "cli", "cli": {"command": "example-cli\n"}}, "project.cli.command"),
+        (
+            {"repository": {"owner": "owner\n", "name": "repo"}},
+            "project.repository.owner",
+        ),
+        (
+            {"repository": {"owner": "owner", "name": "repo.name\n"}},
+            "project.repository.name",
+        ),
+    ],
+)
+def test_trailing_newline_in_patterned_fields_is_rejected(
+    overrides: dict[str, Any], fragment: str
+) -> None:
+    with pytest.raises(SpecError) as error:
+        validate_spec(_valid_project(**overrides))
+    assert fragment in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "path", "value"),
+    [
+        ({"name": "sample-project"}, ("name",), "sample-project"),
+        ({"package": "sample_project"}, ("package",), "sample_project"),
+        ({"version": "0.1.0"}, ("version",), "0.1.0"),
+        ({"type": "cli", "cli": {"command": "example-cli"}}, ("cli", "command"), "example-cli"),
+        (
+            {"repository": {"owner": "owner", "name": "repo.name"}},
+            ("repository", "owner"),
+            "owner",
+        ),
+        (
+            {"repository": {"owner": "owner", "name": "repo.name"}},
+            ("repository", "name"),
+            "repo.name",
+        ),
+    ],
+)
+def test_patterned_fields_still_accept_clean_values(
+    overrides: dict[str, Any], path: tuple[str, ...], value: str
+) -> None:
+    project = validate_spec(_valid_project(**overrides))["project"]
+    resolved: Any = project
+    for key in path:
+        resolved = resolved[key]
+    assert resolved == value
+
+
 def test_multiple_errors_are_sorted_by_path() -> None:
     data = _valid_project(name="Bad", package="Bad", description="short")
     with pytest.raises(SpecError) as error:

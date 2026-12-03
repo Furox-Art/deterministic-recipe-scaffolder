@@ -40,6 +40,42 @@ _CLI_FILES: tuple[tuple[str, str, bool], ...] = (
 
 _PYTHON_VERSIONS = ("3.10", "3.11", "3.12", "3.13", "3.14")
 
+# TOML basic-string escapes for the characters TOML gives a short form.
+_TOML_ESCAPES = {
+    "\\": "\\\\",
+    '"': '\\"',
+    "\b": "\\b",
+    "\t": "\\t",
+    "\n": "\\n",
+    "\f": "\\f",
+    "\r": "\\r",
+}
+
+
+def toml_string(value: str) -> str:
+    """Return ``value`` as a complete TOML basic string literal.
+
+    Unlike ``tojson`` this never emits JSON surrogate pairs or raw control
+    characters, so ``tomllib`` reads the rendered document back unchanged.
+    A lone surrogate cannot be encoded as UTF-8 at all, so it is refused.
+    """
+    parts = ['"']
+    for character in value:
+        code = ord(character)
+        if 0xD800 <= code <= 0xDFFF:
+            raise RenderError(
+                f"cannot render U+{code:04X}: a lone surrogate is not valid UTF-8"
+            )
+        escape = _TOML_ESCAPES.get(character)
+        if escape is not None:
+            parts.append(escape)
+        elif code < 0x20 or code == 0x7F:
+            parts.append(f"\\u{code:04X}")
+        else:
+            parts.append(character)
+    parts.append('"')
+    return "".join(parts)
+
 
 def render_project(
     spec: dict[str, Any], out_dir: Path, *, dry_run: bool = False
@@ -57,27 +93,39 @@ def render_project(
 
     project: dict[str, Any] = spec["project"]
     context = _context(project)
-    destinations: list[Path] = []
-    for source, destination_template, is_template in _entries(project):
-        destination = out_dir / destination_template.format(package=project["package"])
-        destinations.append(destination)
-        if dry_run:
-            continue
+    entries = _entries(project)
+    destinations = [
+        out_dir / destination_template.format(package=project["package"])
+        for _, destination_template, _ in entries
+    ]
+    if dry_run:
+        return destinations
+    # Every template is rendered before anything is written, so a template
+    # that refuses a value leaves no half-written output directory behind.
+    rendered = [
+        (destination, _render_entry(source, is_template, context))
+        for (source, _, is_template), destination in zip(
+            entries, destinations, strict=True
+        )
+    ]
+    for destination, text in rendered:
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
             raise RenderError(
                 f"cannot create directory {destination.parent}: {error}"
             ) from error
-        if is_template:
-            text = template_environment().get_template(source).render(**context)
-        else:
-            text = (TEMPLATES / source).read_text(encoding="utf-8")
         try:
             destination.write_text(text, encoding="utf-8", newline="\n")
         except OSError as error:
             raise RenderError(f"cannot write {destination}: {error}") from error
     return destinations
+
+
+def _render_entry(source: str, is_template: bool, context: dict[str, Any]) -> str:
+    if is_template:
+        return template_environment().get_template(source).render(**context)
+    return (TEMPLATES / source).read_text(encoding="utf-8")
 
 
 def _entries(project: dict[str, Any]) -> list[tuple[str, str, bool]]:
@@ -117,7 +165,7 @@ def _at_least(version: str, minimum: str) -> bool:
 def template_environment() -> Environment:
     """Return the shared deterministic Jinja environment."""
     # GitHub Actions uses ${{ ... }}; custom delimiters keep Jinja out of its way.
-    return Environment(
+    environment = Environment(
         loader=FileSystemLoader(str(TEMPLATES)),
         undefined=StrictUndefined,
         keep_trailing_newline=True,
@@ -131,3 +179,5 @@ def template_environment() -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
+    environment.filters["toml_string"] = toml_string
+    return environment

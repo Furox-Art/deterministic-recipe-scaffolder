@@ -5,12 +5,12 @@ build-backend = "hatchling.build"
 [project]
 name = "[[ name ]]"
 version = "[[ version ]]"
-description = [[ description | tojson ]]
+description = [[ description | toml_string ]]
 readme = "README.md"
 requires-python = "[[ python ]]"
 license = "[[ license ]]"
 license-files = ["LICENSE"]
-authors = [{ name = [[ author | tojson ]] }]
+authors = [{ name = [[ author | toml_string ]] }]
 classifiers = [
 [% for classifier in classifiers %]
     "[[ classifier ]]",
