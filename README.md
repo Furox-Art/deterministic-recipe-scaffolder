@@ -30,7 +30,7 @@ proposal's temporary directory with a 60-second timeout, a runaway proposal is
 killed and rejected (fail-closed), and the generated tests run under an
 isolated interpreter (`-E -s -B`). This is confinement, not a security sandbox.
 
-Version 0.4.1 moves the determinism matrix to v0.3.0, makes the cross-OS gate
+Version 0.4.1 moves the determinism matrix to v0.3.1, makes the cross-OS gate
 mandatory, covers recipe rendering and the locale/timezone axes, and gates PyPI
 publishing on a matching tag plus a passing test suite. No runtime behavior
 changes.
@@ -315,6 +315,11 @@ Part of the Furox scientific-computing portfolio: independently versioned projec
 Install the matching `deterministic-recipe-scaffolder` Python release in an active environment,
 then run `npm install -g deterministic-recipe-scaffolder`. The npm command launches
 the Python CLI. Set `REPOCRAFT_PYTHON` to its Python executable when needed.
+The npm wrapper requires Node.js 18 or newer.
+
+## Publishing
+
+Pushing a tag `v<version>` runs `.github/workflows/publish.yml`. The workflow verifies that the tag equals the `pyproject.toml` version, runs the test suite with pytest, builds the distributions and runs `twine check`, then uploads to PyPI using the `PYPI_API_TOKEN` repository secret. The `publish-npm` job publishes the npm wrapper through npm Trusted Publishing (OIDC, environment `npm`, no tokens) after asserting that the `pyproject.toml` and `package.json` versions are in lockstep.
 
 ## License
 
