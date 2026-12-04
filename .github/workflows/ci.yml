@@ -43,6 +43,40 @@ jobs:
       - name: Reject skipped tests
         run: python scripts/check_junit.py junit.xml
 
+  npm:
+    name: npm wrapper
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "20"
+      - name: Install the Python package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+      - name: Smoke test the npm wrapper against the installed distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          node npm/bin/repocraft.cjs --version | grep -qx "repocraft $version"
+          node npm/bin/repocraft.cjs recipes | grep -q '^triangle '
+      - name: Reject a wrapper that finds no matching Python distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          if REPOCRAFT_PYTHON=/nonexistent/python node npm/bin/repocraft.cjs --version >/dev/null 2>&1; then
+            echo "::error::the wrapper exited 0 without a matching Python distribution"
+            exit 1
+          fi
+      - name: Check npm package contents
+        run: npm pack --dry-run
+
   test-windows:
     name: Windows generated-project gates
     runs-on: windows-latest
