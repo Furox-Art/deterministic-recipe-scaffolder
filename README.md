@@ -284,7 +284,14 @@ with `--no-deps --no-build-isolation`, then run the generated projects' own
 quality gates. Hatchling is a dev dependency for exactly that reason.
 
 CI runs the suite on Python 3.10 through 3.14 and rejects skipped tests through
-`scripts/check_junit.py`.
+`scripts/check_junit.py`. The `npm` job installs the package and smoke-tests
+`npm/bin/repocraft.cjs` against the installed distribution. Two further
+workflows run on every push and pull request: `.github/workflows/codeql.yml`
+(CodeQL code scanning for Python) and
+`.github/workflows/determinism-matrix.yml`, which renders the determinism
+workload on Ubuntu, macOS and Windows across seed, thread, locale and timezone
+axes, uploads one manifest per operating system and fails if any cross-OS
+manifest pair disagrees. Dependabot covers pip, npm and GitHub Actions.
 
 ## Roadmap
 
@@ -320,6 +327,8 @@ The npm wrapper requires Node.js 18 or newer.
 ## Publishing
 
 Pushing a tag `v<version>` runs `.github/workflows/publish.yml`. The workflow verifies that the tag equals the `pyproject.toml` version, runs the test suite with pytest, builds the distributions and runs `twine check`, then uploads to PyPI using the `PYPI_API_TOKEN` repository secret. The `publish-npm` job publishes the npm wrapper through npm Trusted Publishing (OIDC, environment `npm`, no tokens) after asserting that the `pyproject.toml` and `package.json` versions are in lockstep.
+
+A successful `Publish` run then triggers `.github/workflows/sign-release.yml`. That workflow re-reads the publish run from the Actions API, accepts only a successful push/release/dispatch run of `publish.yml` on this repository, checks out that run's `head_sha`, resolves the tag pointing at it, creates the GitHub Release if it is missing, and — unless a `.sigstore` asset already exists — builds a `git archive` source tarball, signs it with keyless cosign and uploads both the archive and its `.sigstore` bundle to the release. It can also be dispatched manually with a `tag` input for an existing release tag.
 
 ## License
 
