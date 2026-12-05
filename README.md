@@ -1,6 +1,6 @@
 # deterministic-recipe-scaffolder
 
-The PyPI distribution is `deterministic-recipe-scaffolder`; the CLI command remains `repocraft`. The legacy `repocraft` PyPI project is no longer updated.
+The PyPI distribution is `deterministic-recipe-scaffolder`; the CLI command remains `repocraft`. The older `repocraft` PyPI project still exists and serves the same 0.5.0 release, uploaded 2026-11-19; `deterministic-recipe-scaffolder` 0.5.0 followed on 2026-11-26.
 
 [![PyPI](https://img.shields.io/pypi/v/deterministic-recipe-scaffolder)](https://pypi.org/project/deterministic-recipe-scaffolder/)
 [![npm version](https://img.shields.io/npm/v/deterministic-recipe-scaffolder.svg)](https://www.npmjs.com/package/deterministic-recipe-scaffolder)
@@ -64,7 +64,8 @@ The project mode from 0.1.0 is unchanged: library and CLI scaffolds with
 golden-tested templates, CI, CodeQL, Dependabot, and coverage/skip gates.
 
 The deterministic commands (`validate`, `render`, `recipes`, `make`) have no
-model or network dependency; only `ask` uses the network.
+model or network dependency; `ask` and `craft` are the only commands that use
+the network, because both send a request to an OpenAI-compatible endpoint.
 
 ## Requirements
 
