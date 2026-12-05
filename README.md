@@ -1,6 +1,6 @@
 # deterministic-recipe-scaffolder
 
-The PyPI distribution is `deterministic-recipe-scaffolder`; the CLI command remains `repocraft`. The older `repocraft` PyPI project still exists and serves the same 0.5.0 release, uploaded 2026-11-19; `deterministic-recipe-scaffolder` 0.5.0 followed on 2026-11-26.
+The PyPI distribution is `deterministic-recipe-scaffolder`; the CLI command remains `repocraft`. The older `repocraft` PyPI project still exists and stays at 0.5.0, uploaded 2026-11-19; the publish workflow uploads only `deterministic-recipe-scaffolder`, which first shipped 0.5.0 on 2026-11-26.
 
 [![PyPI](https://img.shields.io/pypi/v/deterministic-recipe-scaffolder)](https://pypi.org/project/deterministic-recipe-scaffolder/)
 [![npm version](https://img.shields.io/npm/v/deterministic-recipe-scaffolder.svg)](https://www.npmjs.com/package/deterministic-recipe-scaffolder)
@@ -24,6 +24,11 @@ version always produce byte-identical output. GitHub repository creation is a
 roadmap item.
 
 ## Status
+
+Version 0.5.1 is a version-only maintenance release: no code or behaviour
+change. The version moves to 0.5.1 in `pyproject.toml`,
+`src/repocraft/__init__.py`, `package.json`, `CITATION.cff` and `CHANGELOG.md`,
+so a new `v0.5.1` tag can republish the PyPI distribution and the npm wrapper.
 
 Version 0.5.0 hardens the craft gates: every gate subprocess runs inside the
 proposal's temporary directory with a 60-second timeout, a runaway proposal is

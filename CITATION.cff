@@ -18,8 +18,8 @@ authors:
 repository-code: "https://github.com/Furox-Art/deterministic-recipe-scaffolder"
 url: "https://github.com/Furox-Art/deterministic-recipe-scaffolder"
 license: MIT
-version: 0.5.0
-date-released: "2026-11-19"
+version: 0.5.1
+date-released: "2026-12-05"
 keywords:
   - project scaffolding
   - deterministic code generation

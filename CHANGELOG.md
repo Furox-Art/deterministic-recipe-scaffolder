@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-05
+
+### Changed
+
+- Version-only maintenance release: the code is unchanged from 0.5.0. The bump
+  exists so a new `v0.5.1` tag can republish the PyPI distribution and the npm
+  wrapper.
+
 ## [0.5.0] - 2026-11-19
 
 ### Fixed
@@ -60,5 +68,6 @@ published. The README `Status` section records what each one added; in short:
   validation, and golden snapshots.
 - 0.1.0: library and CLI project scaffolds.
 
+[0.5.1]: https://github.com/Furox-Art/deterministic-recipe-scaffolder/releases/tag/v0.5.1
 [0.5.0]: https://github.com/Furox-Art/deterministic-recipe-scaffolder/releases/tag/v0.5.0
 [0.4.1]: https://github.com/Furox-Art/deterministic-recipe-scaffolder/releases/tag/v0.4.1
