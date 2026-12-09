@@ -118,7 +118,7 @@ class SandboxTests(unittest.TestCase):
         self.assertTrue(Path.cwd().name.startswith(tempfile.gettempprefix()))
         self.assertEqual(
             sorted(entry.name for entry in Path.cwd().iterdir()),
-            ["sandbox.py", "test_sandbox.py"],
+            ["_gate_runner.py", "sandbox.py", "test_sandbox.py"],
         )
 
 
@@ -468,4 +468,6 @@ def test_gate_subprocesses_are_confined_and_timed(
     assert call["timeout"] == expected
     assert call["module_present"] is True
     assert call["cwd_parent"] == Path(tempfile.gettempdir())
-    assert call["args"] == [sys.executable, "-E", "-s", "-B", "test_adder.py"]
+    assert call["args"][:4] == [sys.executable, "-E", "-s", "-B"]
+    assert Path(call["args"][4]).name == "_gate_runner.py"
+    assert call["args"][5] == "test_adder"

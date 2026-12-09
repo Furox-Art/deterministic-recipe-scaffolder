@@ -21,7 +21,7 @@ def load_spec(path: Path) -> dict[str, Any]:
     """Read and validate a YAML spec file."""
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise SpecError(f"cannot read spec {path}: {error}") from error
     return load_spec_text(text)
 

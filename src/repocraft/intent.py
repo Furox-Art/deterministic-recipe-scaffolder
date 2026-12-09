@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
@@ -23,8 +22,6 @@ from repocraft.recipe import Recipe, resolve_parameters
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 _TIMEOUT_SECONDS = 60
-
-_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -72,13 +69,26 @@ def parse_intent(content: str) -> dict[str, Any]:
     try:
         data = json.loads(content)
     except json.JSONDecodeError:
-        match = _JSON_OBJECT.search(content)
-        if match is None:
-            raise IntentError("the model reply contains no JSON") from None
-        try:
-            data = json.loads(match.group(0))
-        except json.JSONDecodeError as error:
-            raise IntentError(f"the model reply is not valid JSON: {error}") from error
+        # Find the first brace-delimited span that actually parses: a greedy
+        # regex would swallow braces mentioned in surrounding prose.
+        decoder = json.JSONDecoder()
+        data = None
+        last_error: json.JSONDecodeError | None = None
+        for index, char in enumerate(content):
+            if char != "{":
+                continue
+            try:
+                candidate, _end = decoder.raw_decode(content[index:])
+            except json.JSONDecodeError as error:
+                last_error = error
+                continue
+            if isinstance(candidate, dict):
+                data = candidate
+                break
+        if data is None:
+            if last_error is None:
+                raise IntentError("the model reply contains no JSON") from None
+            raise IntentError(f"the model reply is not valid JSON: {last_error}") from last_error
     if not isinstance(data, dict):
         raise IntentError("the model reply must be a JSON object")
     return data
@@ -137,6 +147,8 @@ def post_chat(
         raise IntentError(f"the endpoint returned HTTP {error.code}: {detail}") from error
     except (urllib.error.URLError, TimeoutError) as error:
         raise IntentError(f"cannot reach the endpoint: {error}") from error
+    except UnicodeDecodeError as error:
+        raise IntentError(f"the endpoint returned invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
         raise IntentError(f"the endpoint returned invalid JSON: {error}") from error
 

@@ -77,7 +77,7 @@ def select_recipe(request: str, recipes: Sequence[Recipe]) -> Recipe:
     tokens = _normalize(request).split()
     if not tokens:
         raise RecipeError("request is empty; run 'repocraft recipes' to list available recipes")
-    if any(token.isascii() and token.isdigit() for token in tokens):
+    if any(char.isdigit() for token in tokens for char in token):
         raise RecipeError(
             "numbers in free text are not interpreted; pass --param name=value instead"
         )
@@ -147,15 +147,26 @@ def write_files(
         raise RecipeError(f"refusing to overwrite {existing[0]}")
     if dry_run:
         return targets
+    for file in files:
+        try:
+            file.content.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise RecipeError(
+                f"generated file {file.name!r} is not encodable as UTF-8: {error}"
+            ) from error
     try:
         output.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise RecipeError(f"cannot create output directory {output}: {error}") from error
+    written: list[Path] = []
     for file, target in zip(files, targets, strict=True):
         try:
             target.write_text(file.content, encoding="utf-8", newline="\n")
-        except OSError as error:
+        except (OSError, UnicodeEncodeError) as error:
+            for path in [*written, target]:
+                path.unlink(missing_ok=True)
             raise RecipeError(f"cannot write {target}: {error}") from error
+        written.append(target)
     return targets
 
 

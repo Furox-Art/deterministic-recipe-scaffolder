@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -61,7 +62,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     make.add_argument("--dry-run", action="store_true", help="list files without writing them")
 
-    commands.add_parser("recipes", help="list the built-in snippet recipes")
+    recipes = commands.add_parser("recipes", help="list the built-in snippet recipes")
+    recipes.add_argument(
+        "--json", action="store_true", help="emit the catalog as deterministic JSON")
 
     ask = commands.add_parser(
         "ask", help="turn a free-form request into a snippet with AI"
@@ -138,7 +141,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "render":
             return _render(args)
         if args.command == "recipes":
-            return _list_recipes()
+            return _list_recipes(args)
         if args.command == "ask":
             return _ask(args)
         if args.command == "craft":
@@ -167,8 +170,32 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
-def _list_recipes() -> int:
-    for recipe in load_recipes():
+def _list_recipes(args: argparse.Namespace) -> int:
+    recipes = load_recipes()
+    if args.json:
+        payload = {
+            "recipes": [
+                {
+                    "id": recipe.id,
+                    "version": recipe.version,
+                    "description": recipe.description,
+                    "triggers": list(recipe.triggers),
+                    "parameters": [
+                        {
+                            "name": parameter.name,
+                            "minimum": parameter.minimum,
+                            "maximum": parameter.maximum,
+                            "default": parameter.default,
+                        }
+                        for parameter in recipe.parameters
+                    ],
+                }
+                for recipe in recipes
+            ]
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    for recipe in recipes:
         print(f"{recipe.id} {recipe.version}: {recipe.description}")
     return 0
 

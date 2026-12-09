@@ -32,8 +32,34 @@ from repocraft.intent import (
 )
 
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,49}$")
-_RAN_TESTS = re.compile(r"Ran (\d+) tests?")
 _GATE_TIMEOUT_SECONDS = 60.0
+
+_GATE_RUNNER = '''import sys
+import unittest
+
+suite = unittest.TestLoader().loadTestsFromName(sys.argv[1])
+result = unittest.TextTestRunner(verbosity=2).run(suite)
+print(
+    "REPOCRAFT_GATE tests={} failures={} errors={} successful={}".format(
+        result.testsRun, len(result.failures), len(result.errors), result.wasSuccessful()
+    )
+)
+raise SystemExit(0 if result.wasSuccessful() else 1)
+'''
+_GATE_MARKER = re.compile(
+    r"REPOCRAFT_GATE tests=(\d+) failures=\d+ errors=\d+ successful=(True|False)"
+)
+
+
+def _top_level_imports(tree: ast.Module) -> set[str]:
+    """Module names imported at module top level (not nested or dead code)."""
+    imported: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            imported.add((node.module or "").split(".")[0])
+    return imported
 
 
 @dataclass(frozen=True)
@@ -138,26 +164,21 @@ def verify_craft(
     except SyntaxError as error:
         raise CraftError(f"the generated code has a syntax error: {error}") from error
     checks.append("python syntax")
-    imported = {
-        alias.name.split(".")[0]
-        for node in ast.walk(test_tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    imported |= {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(test_tree)
-        if isinstance(node, ast.ImportFrom)
-    }
-    if result.name not in imported:
+    if result.name not in _top_level_imports(test_tree):
         raise CraftError(f"the generated test must import the module {result.name!r}")
     checks.append("test imports the module")
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         module = directory / f"{result.name}.py"
         test = directory / f"test_{result.name}.py"
-        module.write_text(result.code, encoding="utf-8", newline="\n")
-        test.write_text(result.test, encoding="utf-8", newline="\n")
+        try:
+            module.write_text(result.code, encoding="utf-8", newline="\n")
+            test.write_text(result.test, encoding="utf-8", newline="\n")
+            (directory / "_gate_runner.py").write_text(
+                _GATE_RUNNER, encoding="utf-8", newline="\n")
+        except (OSError, UnicodeEncodeError) as error:
+            raise CraftError(
+                f"cannot stage the generated files for the gates: {error}") from error
         if run_ruff and _ruff_available():
             lint = _ruff(directory, timeout=timeout)
             if lint.returncode != 0:
@@ -165,25 +186,36 @@ def verify_craft(
                 if fixed.returncode != 0:
                     detail = (fixed.stdout + fixed.stderr).strip()[:400]
                     raise CraftError(f"ruff rejected the generated code: {detail}")
-                result = CraftResult(
-                    name=result.name,
-                    code=module.read_text(encoding="utf-8"),
-                    test=test.read_text(encoding="utf-8"),
-                )
+                try:
+                    fixed_code = module.read_text(encoding="utf-8")
+                    fixed_test = test.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError) as error:
+                    raise CraftError(
+                        f"cannot read the ruff-fixed generated files: {error}") from error
+                result = CraftResult(name=result.name, code=fixed_code, test=fixed_test)
+                try:
+                    fixed_tree = ast.parse(result.test)
+                except SyntaxError as error:
+                    raise CraftError(
+                        f"the generated code has a syntax error: {error}") from error
+                if result.name not in _top_level_imports(fixed_tree):
+                    raise CraftError(
+                        f"the generated test must import the module {result.name!r}")
                 checks.append("ruff (auto-fixed)")
             else:
                 checks.append("ruff")
         completed = _run_gate(
-            [sys.executable, "-E", "-s", "-B", f"test_{result.name}.py"],
+            [sys.executable, "-E", "-s", "-B",
+             str(directory / "_gate_runner.py"), f"test_{result.name}"],
             cwd=directory,
             timeout=timeout,
         )
         summary = completed.stdout + completed.stderr
-        ran = _RAN_TESTS.search(summary)
-        if ran is None or int(ran.group(1)) < 1:
-            raise CraftError("the generated test file contains no tests")
         if completed.returncode != 0:
             raise CraftError(f"the generated tests failed:\n{summary.strip()[:400]}")
+        markers = _GATE_MARKER.findall(summary)
+        if not markers or int(markers[-1][0]) < 1 or markers[-1][1] != "True":
+            raise CraftError("the generated test file contains no tests")
         checks.append("unit tests pass")
     return VerifiedCraft(result=result, checks=tuple(checks))
 
