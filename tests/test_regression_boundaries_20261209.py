@@ -9,8 +9,8 @@ import pytest
 
 from repocraft import cli
 from repocraft.craft import CraftResult, verify_craft
-from repocraft.errors import CraftError, RecipeError, SpecError
-from repocraft.intent import parse_intent
+from repocraft.errors import CraftError, IntentError, RecipeError, SpecError
+from repocraft.intent import parse_intent, post_chat
 from repocraft.recipe import GeneratedFile, load_recipes, select_recipe, write_files
 from repocraft.spec import load_spec
 
@@ -119,3 +119,114 @@ def test_recipes_json_flag(capsys: pytest.CaptureFixture[str]) -> None:
         ]
     assert cli.main(["recipes", "--json"]) == 0
     assert capsys.readouterr().out == first
+
+
+CLEAN_TEST = '''"""Tests for adder."""
+
+import unittest
+
+import adder
+
+
+class AdderTests(unittest.TestCase):
+    def test_adds(self) -> None:
+        self.assertEqual(adder.add(2, 3), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+AUTOFIX_TEST = '''"""Tests."""
+
+import unittest
+
+import adder
+import unusedmod
+
+
+class AdderTests(unittest.TestCase):
+    def test_ok(self) -> None:
+        self.assertTrue(True)
+'''
+
+
+def test_verify_craft_reports_ruff_when_clean(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    monkeypatch.setattr("repocraft.craft._ruff_available", lambda: True)
+    monkeypatch.setattr(
+        "repocraft.craft._ruff",
+        lambda directory, fix=False, timeout=None: subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="", stderr=""),
+    )
+    verified = verify_craft(CraftResult(name="adder", code=GOOD_CODE, test=CLEAN_TEST))
+    assert "ruff" in verified.checks
+
+
+def test_verify_craft_rejects_unencodable_code_at_staging(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = Path.write_text
+
+    def flaky(self: Path, *args: object, **kwargs: object) -> int:
+        if self.name == "adder.py":
+            raise OSError("disk gone")
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", flaky)
+    with pytest.raises(CraftError, match="cannot stage"):
+        verify_craft(
+            CraftResult(name="adder", code=GOOD_CODE, test=CLEAN_TEST),
+            run_ruff=False,
+        )
+
+
+def test_verify_craft_read_failure_after_ruff_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Path.read_text
+
+    def flaky(self: Path, *args: object, **kwargs: object) -> str:
+        if self.name == "test_adder.py":
+            raise OSError("gone")
+        return original(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", flaky)
+    with pytest.raises(CraftError, match="cannot read the ruff-fixed"):
+        verify_craft(CraftResult(name="adder", code=GOOD_CODE, test=AUTOFIX_TEST))
+
+
+def test_verify_craft_syntax_error_after_ruff_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ast
+
+    real_parse = ast.parse
+    calls = {"count": 0}
+
+    def flaky(source: object, *args: object, **kwargs: object) -> ast.Module:
+        calls["count"] += 1
+        if calls["count"] == 3:
+            raise SyntaxError("bad", ("<test>", 1, 1, "x"))
+        return real_parse(source, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ast, "parse", flaky)
+    with pytest.raises(CraftError, match="syntax error"):
+        verify_craft(CraftResult(name="adder", code=GOOD_CODE, test=AUTOFIX_TEST))
+
+
+class _InvalidUtf8Response:
+    def read(self) -> bytes:
+        return b"\xff\xfe"
+
+    def __enter__(self) -> _InvalidUtf8Response:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def test_post_chat_rejects_invalid_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    import urllib.request
+
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda request, timeout=None: _InvalidUtf8Response())
+    with pytest.raises(IntentError, match="invalid UTF-8"):
+        post_chat(url="https://example.invalid/v1", api_key="k", model="m", messages=[])

@@ -82,9 +82,9 @@ def parse_intent(content: str) -> dict[str, Any]:
             except json.JSONDecodeError as error:
                 last_error = error
                 continue
-            if isinstance(candidate, dict):
-                data = candidate
-                break
+            # A span starting with "{" decodes to a JSON object by grammar.
+            data = candidate
+            break
         if data is None:
             if last_error is None:
                 raise IntentError("the model reply contains no JSON") from None
