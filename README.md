@@ -28,7 +28,7 @@ roadmap item.
 Version 0.5.1 is a version-only maintenance release: no code or behaviour
 change. The version moves to 0.5.1 in `pyproject.toml`,
 `src/repocraft/__init__.py`, `package.json`, `CITATION.cff` and `CHANGELOG.md`,
-so a new `v0.5.1` tag can republish the PyPI distribution and the npm wrapper.
+and the `v0.5.1` tag published it to PyPI and the npm wrapper unchanged.
 
 Version 0.5.0 hardens the craft gates: every gate subprocess runs inside the
 proposal's temporary directory with a 60-second timeout, a runaway proposal is
@@ -82,6 +82,9 @@ the network, because both send a request to an OpenAI-compatible endpoint.
 python -m pip install deterministic-recipe-scaffolder
 ```
 
+The installed entry point is `repocraft` (equivalent: `python -m repocraft`);
+`repocraft --version` prints the version.
+
 Or from this checkout:
 
 ```bash
@@ -125,6 +128,7 @@ Rules:
 - parameters are bounded integers and are validated before rendering;
 - existing target files are never overwritten;
 - `--yes` skips the confirmation prompt;
+- `-o/--output DIR` chooses the output directory (default: the current directory);
 - generated tests use the standard library: `python test_<recipe>.py`.
 
 The matcher normalizes case and accents and matches word prefixes, so
@@ -133,11 +137,11 @@ calls a model.
 
 ## Ask mode (optional)
 
-`ask` is the only command that calls a model. It turns a free-form request
+`ask` and `craft` are the only commands that call a model. `ask` turns a free-form request
 into a validated intent and then reuses the snippet path end to end:
 
 ```bash
-export OPENAI_API_KEY=sk-...            # required
+export OPENAI_API_KEY=sk-...            # required (PowerShell: $env:OPENAI_API_KEY="sk-...")
 repocraft ask "a tall triangle"          # proposes triangle with its default height
 repocraft ask "first 20 fibonacci numbers" --yes
 ```
@@ -151,7 +155,8 @@ Rules:
 - the confirmation prompt, `--dry-run`, `--param`, and the refusal to
   overwrite behave exactly as in `make`;
 - `--endpoint` selects any OpenAI-compatible base URL; `--model` or
-  `REPOCRAFT_MODEL` selects the model;
+  `REPOCRAFT_MODEL` selects the model; the defaults are the public OpenAI API
+  and `gpt-4o-mini`;
 - without `OPENAI_API_KEY` in the environment the command refuses to run.
 
 ## Craft mode (optional)
@@ -162,7 +167,7 @@ file; repocraft then runs deterministic gates on the proposal before anything
 is written:
 
 ```bash
-export OPENAI_API_KEY=sk-...            # required
+export OPENAI_API_KEY=sk-...            # required (PowerShell: $env:OPENAI_API_KEY="sk-...")
 repocraft craft "binary search"          # proposes, verifies, asks, writes
 ```
 
@@ -292,12 +297,15 @@ quality gates. Hatchling is a dev dependency for exactly that reason.
 CI runs the suite on Python 3.10 through 3.14 and rejects skipped tests through
 `scripts/check_junit.py`. The `npm` job installs the package and smoke-tests
 `npm/bin/repocraft.cjs` against the installed distribution. Two further
-workflows run on every push and pull request: `.github/workflows/codeql.yml`
+workflows run on pushes and pull requests to `main` (CodeQL also runs weekly): `.github/workflows/codeql.yml`
 (CodeQL code scanning for Python) and
 `.github/workflows/determinism-matrix.yml`, which renders the determinism
 workload on Ubuntu, macOS and Windows across seed, thread, locale and timezone
 axes, uploads one manifest per operating system and fails if any cross-OS
-manifest pair disagrees. Dependabot covers pip, npm and GitHub Actions.
+manifest pair disagrees. Dependabot covers pip, npm and GitHub Actions
+(configured with `open-pull-requests-limit: 0`, so it opens no pull requests).
+The `mkdocs.yml`/`docs/` site is built locally only (`mkdocs build`); no
+workflow publishes it.
 
 ## Roadmap
 
@@ -325,7 +333,9 @@ Part of the Furox scientific-computing portfolio: independently versioned projec
 
 ## npm command
 
-Install the matching `deterministic-recipe-scaffolder` Python release in an active environment,
+Install the matching `deterministic-recipe-scaffolder` Python release in an active environment
+(for example `python -m pip install deterministic-recipe-scaffolder==0.5.1`; the wrapper
+refuses to launch when the installed Python package version differs from its own),
 then run `npm install -g deterministic-recipe-scaffolder`. The npm command launches
 the Python CLI. Set `REPOCRAFT_PYTHON` to its Python executable when needed.
 The npm wrapper requires Node.js 18 or newer.

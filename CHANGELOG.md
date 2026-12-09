@@ -8,11 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Version-only maintenance release: the code is unchanged from 0.5.0. The bump
-  exists so a new `v0.5.1` tag can republish the PyPI distribution and the npm
-  wrapper.
+- Version-only maintenance release: the code is unchanged from 0.5.0; the
+  `v0.5.1` tag republishes the PyPI distribution and the npm wrapper unchanged.
 
 ## [0.5.0] - 2026-11-19
+
+The 0.5.0 code release dates to 2026-11-19 (the older `repocraft` PyPI
+project); the `deterministic-recipe-scaffolder` distribution first shipped
+0.5.0 on 2026-11-26.
 
 ### Fixed
 
@@ -38,7 +41,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- The determinism matrix moves to v0.3.0 and the cross-OS gate becomes
+- The determinism matrix moves to v0.3.1 and the cross-OS gate becomes
   mandatory.
 
 ### Changed
