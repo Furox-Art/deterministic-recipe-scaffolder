@@ -16,7 +16,12 @@ from jsonschema import Draft202012Validator
 
 from repocraft.errors import RecipeError
 from repocraft.render import template_environment
-from repocraft.yaml_loader import DuplicateKeyError, UnhashableKeyError, UniqueKeyLoader
+from repocraft.yaml_loader import (
+    DuplicateKeyError,
+    UnhashableKeyError,
+    UniqueKeyLoader,
+    expansion_exceeds,
+)
 
 if TYPE_CHECKING:
     from importlib.abc import Traversable
@@ -135,14 +140,27 @@ def render_recipe(
     )
 
 
+_MAX_RECIPE_BYTES = 16 * 1024 * 1024
+
+
+def _validate_generated_name(name: str) -> None:
+    candidate = Path(name)
+    if not name or "\x00" in name or candidate.is_absolute() or ".." in candidate.parts:
+        raise RecipeError(f"unsafe generated file name {name!r}: escapes the output directory")
+
+
 def write_files(
     files: Sequence[GeneratedFile], output: Path, *, dry_run: bool = False
 ) -> tuple[Path, ...]:
     """Write generated files and refuse to overwrite existing paths."""
     if output.exists() and not output.is_dir():
         raise RecipeError(f"output path {output} is not a directory")
+    for file in files:
+        _validate_generated_name(file.name)
     targets = tuple(output / file.name for file in files)
-    existing = [target for target in targets if target.exists()]
+    # lexists via is_symlink too: a dangling symlink passes exists() but a
+    # plain write would follow it outside the output directory.
+    existing = [target for target in targets if target.exists() or target.is_symlink()]
     if existing:
         raise RecipeError(f"refusing to overwrite {existing[0]}")
     if dry_run:
@@ -160,11 +178,17 @@ def write_files(
         raise RecipeError(f"cannot create output directory {output}: {error}") from error
     written: list[Path] = []
     for file, target in zip(files, targets, strict=True):
+        created = False
         try:
-            target.write_text(file.content, encoding="utf-8", newline="\n")
+            # Exclusive create: never follows a symlink planted at target.
+            with target.open("x", encoding="utf-8", newline="\n") as handle:
+                created = True
+                handle.write(file.content)
         except (OSError, UnicodeEncodeError) as error:
-            for path in [*written, target]:
+            for path in written:
                 path.unlink(missing_ok=True)
+            if created:
+                target.unlink(missing_ok=True)
             raise RecipeError(f"cannot write {target}: {error}") from error
         written.append(target)
     return targets
@@ -183,15 +207,34 @@ def _load_schema() -> dict[str, Any]:
 
 def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) -> Recipe:
     try:
-        data = yaml.load(entry.read_text(encoding="utf-8"), Loader=UniqueKeyLoader)
+        with entry.open("rb") as handle:
+            raw = handle.read(_MAX_RECIPE_BYTES + 1)
+    except OSError as error:
+        raise RecipeError(f"cannot read recipe {entry.name}: {error}") from error
+    if len(raw) > _MAX_RECIPE_BYTES:
+        raise RecipeError(f"recipe {entry.name} exceeds {_MAX_RECIPE_BYTES} bytes")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
+    try:
+        data = yaml.load(text, Loader=UniqueKeyLoader)
     except DuplicateKeyError as error:
         raise RecipeError(f"duplicate key {error.key!r} in recipe") from error
     except UnhashableKeyError as error:
         raise RecipeError(f"unhashable key {error.key!r} in recipe") from error
     except yaml.YAMLError as error:
         raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
+    except RecursionError as error:
+        raise RecipeError(
+            f"invalid YAML in recipe {entry.name}: nesting exceeds the supported depth"
+        ) from error
     if not isinstance(data, dict):
         raise RecipeError(f"recipe {entry.name} must be a mapping at the top level")
+    if expansion_exceeds(data):
+        raise RecipeError(
+            f"recipe {entry.name} expansion exceeds the supported node limit "
+            "(possible YAML alias amplification)")
     details = _format_errors(Draft202012Validator(schema), data)
     if details:
         raise RecipeError(f"invalid recipe {entry.name}: {details}")

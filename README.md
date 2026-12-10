@@ -124,10 +124,12 @@ Rules:
 
 - only the built-in catalog is matched; unknown or ambiguous requests stop
   without writing anything;
-- requests containing standalone digits are refused; use `--param` instead;
+- requests containing any digit character inside a token are refused; use
+  `--param` instead;
 - parameters are bounded integers and are validated before rendering;
 - existing target files are never overwritten;
-- `--yes` skips the confirmation prompt;
+- `--yes` (short form `-y`) skips the confirmation prompt;
+- `repocraft recipes --json` prints the catalog as deterministic JSON;
 - `-o/--output DIR` chooses the output directory (default: the current directory);
 - generated tests use the standard library: `python test_<recipe>.py`.
 
@@ -304,8 +306,9 @@ workload on Ubuntu, macOS and Windows across seed, thread, locale and timezone
 axes, uploads one manifest per operating system and fails if any cross-OS
 manifest pair disagrees. Dependabot covers pip, npm and GitHub Actions
 (configured with `open-pull-requests-limit: 0`, so it opens no pull requests).
-The `mkdocs.yml`/`docs/` site is built locally only (`mkdocs build`); no
-workflow publishes it.
+The `mkdocs.yml`/`docs/` site is built locally only (install
+`mkdocs` and `mkdocs-material`, then run `mkdocs build`); no workflow
+publishes it.
 
 ## Roadmap
 
@@ -346,6 +349,8 @@ Pushing a tag `v<version>` runs `.github/workflows/publish.yml`. The workflow ve
 
 A successful `Publish` run then triggers `.github/workflows/sign-release.yml`. That workflow re-reads the publish run from the Actions API, accepts only a successful push/release/dispatch run of `publish.yml` on this repository, checks out that run's `head_sha`, resolves the tag pointing at it, creates the GitHub Release if it is missing, and — unless a `.sigstore` asset already exists — builds a `git archive` source tarball, signs it with keyless cosign and uploads both the archive and its `.sigstore` bundle to the release. It can also be dispatched manually with a `tag` input for an existing release tag.
 
-## License
+## License and citation
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. Cite this software using [CITATION.cff](CITATION.cff).
+See also [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md),
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [CHANGELOG.md](CHANGELOG.md).

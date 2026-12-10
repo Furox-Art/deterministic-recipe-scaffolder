@@ -51,7 +51,7 @@ project); the `deterministic-recipe-scaffolder` distribution first shipped
 
 No runtime behavior changes.
 
-## [0.4.0] - 2026-10-23
+## 0.4.0 - 2026-10-23
 
 ### Added
 

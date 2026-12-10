@@ -25,12 +25,19 @@ RECIPES = load_recipes()
 
 class _FakeResponse:
     def __init__(self, payload: Any) -> None:
-        self._payload = payload
+        # Production reads the body in bounded chunks; mirror the real
+        # HTTPResponse.read(size) streaming semantics.
+        if isinstance(payload, bytes):
+            self._pending = payload
+        else:
+            self._pending = json.dumps(payload).encode("utf-8")
 
-    def read(self) -> bytes:
-        if isinstance(self._payload, bytes):
-            return self._payload
-        return json.dumps(self._payload).encode("utf-8")
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            chunk, self._pending = self._pending, b""
+            return chunk
+        chunk, self._pending = self._pending[:size], self._pending[size:]
+        return chunk
 
     def __enter__(self) -> _FakeResponse:
         return self

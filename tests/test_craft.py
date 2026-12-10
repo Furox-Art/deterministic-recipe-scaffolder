@@ -163,10 +163,16 @@ def broken() -> int:
 
 class _FakeResponse:
     def __init__(self, payload: Any) -> None:
-        self._payload = payload
+        # Production reads the body in bounded chunks; mirror the real
+        # HTTPResponse.read(size) streaming semantics.
+        self._pending = json.dumps(payload).encode("utf-8")
 
-    def read(self) -> bytes:
-        return json.dumps(self._payload).encode("utf-8")
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0:
+            chunk, self._pending = self._pending, b""
+            return chunk
+        chunk, self._pending = self._pending[:size], self._pending[size:]
+        return chunk
 
     def __enter__(self) -> _FakeResponse:
         return self
@@ -395,22 +401,13 @@ def test_verify_craft_kills_a_runaway_test_and_fails_closed() -> None:
     assert not _process_alive(pid), "the runaway child must be killed"
 
 
-def test_gate_timeout_decodes_posix_bytes_output(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """POSIX timeouts carry raw bytes even in text mode; the gate decodes them.
+def test_gate_timeout_output_is_text_on_all_platforms() -> None:
+    """Timeout output is decoded spool text, never platform-dependent bytes.
 
-    This reproduces the Linux ``TimeoutExpired.output`` shape deterministically
-    on every platform so the bytes branch stays covered (Windows re-collects
-    text after the kill and would otherwise never exercise it).
+    The gate spools output to files and decodes bounded tails itself, so
+    the old POSIX-bytes TimeoutExpired shape (and its decoder) no longer
+    exists; the cause still carries text output/stdout/stderr.
     """
-
-    def posix_timeout(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        raise subprocess.TimeoutExpired(
-            args, kwargs["timeout"], output=b"2507\n", stderr=b""
-        )
-
-    monkeypatch.setattr("repocraft.craft.subprocess.run", posix_timeout)
     with pytest.raises(CraftError, match="timed out") as excinfo:
         verify_craft(
             CraftResult(name="spinner", code=RUNAWAY_CODE, test=RUNAWAY_TEST),
@@ -420,12 +417,11 @@ def test_gate_timeout_decodes_posix_bytes_output(
     cause = excinfo.value.__cause__
     assert isinstance(cause, subprocess.TimeoutExpired)
     assert cause.timeout == 3.0
-    output, stdout, stderr = cause.output, cause.stdout, cause.stderr
-    assert isinstance(output, str)
-    assert isinstance(stdout, str)
-    assert isinstance(stderr, str)
-    assert output == stdout == "2507\n"
-    assert stderr == ""
+    assert isinstance(cause.output, str)
+    assert isinstance(cause.stdout, str)
+    assert isinstance(cause.stderr, str)
+    assert cause.output == cause.stdout
+    assert cause.output.strip().isdigit()
 
 
 def test_verify_craft_runs_the_test_gate_inside_a_temporary_sandbox() -> None:
@@ -442,21 +438,28 @@ def test_gate_subprocesses_are_confined_and_timed(
     monkeypatch: pytest.MonkeyPatch, timeout: float | None
 ) -> None:
     calls: list[dict[str, Any]] = []
-    real_run = subprocess.run
+    real_popen = subprocess.Popen
 
-    def spy(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def spy(args: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
         cwd = kwargs["cwd"]
-        calls.append(
-            {
-                "args": args,
-                "timeout": kwargs.get("timeout"),
-                "module_present": (Path(cwd) / "adder.py").exists(),
-                "cwd_parent": Path(cwd).parent,
-            }
-        )
-        return real_run(args, **kwargs)
+        process = real_popen(args, **kwargs)
+        record: dict[str, Any] = {
+            "args": args,
+            "timeout": None,
+            "module_present": (Path(cwd) / "adder.py").exists(),
+            "cwd_parent": Path(cwd).parent,
+        }
+        calls.append(record)
+        real_wait = process.wait
 
-    monkeypatch.setattr("repocraft.craft.subprocess.run", spy)
+        def wait_spy(timeout: float | None = None) -> int:
+            record["timeout"] = timeout
+            return real_wait(timeout=timeout)
+
+        process.wait = wait_spy  # type: ignore[method-assign]
+        return process
+
+    monkeypatch.setattr("repocraft.craft.subprocess.Popen", spy)
     options: dict[str, Any] = {"run_ruff": False}
     if timeout is not None:
         options["timeout"] = timeout

@@ -7,8 +7,12 @@ do not open a public issue for a suspected vulnerability.
 
 ## Supported versions
 
-The latest release on the default branch receives security fixes. Older
-releases are supported only at the maintainer's discretion.
+| Version | Supported |
+| --- | --- |
+| Latest release (0.5.x) | Yes |
+| Older releases | No — upgrade to the latest release |
+
+Security fixes ship in the latest release; older releases receive no backports.
 
 ## Scope
 

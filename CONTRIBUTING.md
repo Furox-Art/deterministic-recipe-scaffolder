@@ -13,7 +13,8 @@ python -m pip install -e ".[dev]"
 ```bash
 python -m ruff check .
 python -m mypy
-python -m pytest --cov=repocraft --cov-branch --cov-report=term-missing --cov-fail-under=100
+python -m pytest --cov=repocraft --cov-branch --cov-report=term-missing --cov-fail-under=100 --junitxml=junit.xml
+python scripts/check_junit.py junit.xml
 ```
 
 Coverage must stay at 100% of branches. The test suite includes smoke tests that
@@ -74,17 +75,20 @@ accept it consciously.
 
 ## Releasing
 
-1. Bump the version in all five places — `pyproject.toml`,
-   `src/repocraft/__init__.py` (`__version__`), `package.json`, `CITATION.cff`
-   and the `CHANGELOG.md` heading — to the same new version.
+1. Bump the version in all six places — `pyproject.toml`,
+   `src/repocraft/__init__.py` (`__version__`), `package.json`, `CITATION.cff`,
+   the `CHANGELOG.md` heading and the install pin in `README.md` — to the same
+   new version.
 2. Run the full check suite from this file and merge to `main`.
 3. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The `Publish` workflow verifies that the tag equals the `pyproject.toml`
    version, runs the test suite with pytest, builds the distributions and runs
-   `twine check`, then uploads to PyPI with the `PYPI_API_TOKEN` secret; its
-   `publish-npm` job then publishes the npm wrapper through npm Trusted
+   `twine check`, then uploads to PyPI with the `PYPI_API_TOKEN` secret. In parallel, its
+   `publish-npm` job publishes the npm wrapper through npm Trusted
    Publishing (OIDC, environment `npm`, no tokens) after asserting that the
-   `pyproject.toml` and `package.json` versions are in lockstep. A successful
+   `pyproject.toml` and `package.json` versions are in lockstep. The two
+   publish jobs run in parallel on the same release event, so npm publishing
+   does not wait for PyPI success. A successful
    `Publish` run triggers `sign-release.yml`, which signs the source archive
    (`.sigstore` bundle) onto the GitHub Release.
 5. PyPI versions are immutable, so never reuse a version number.

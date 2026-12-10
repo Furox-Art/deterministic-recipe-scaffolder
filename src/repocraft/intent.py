@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Sequence
@@ -22,6 +23,8 @@ from repocraft.recipe import Recipe, resolve_parameters
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 _TIMEOUT_SECONDS = 60
+_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+_MAX_PARSE_ATTEMPTS = 4096
 
 
 @dataclass(frozen=True)
@@ -68,27 +71,44 @@ def parse_intent(content: str) -> dict[str, Any]:
     """Parse the model reply as a JSON object, tolerating markdown fences."""
     try:
         data = json.loads(content)
+    except RecursionError as error:
+        raise IntentError("the model reply is not valid JSON: nesting too deep") from error
     except json.JSONDecodeError:
         # Find the first brace-delimited span that actually parses: a greedy
         # regex would swallow braces mentioned in surrounding prose.
+        # raw_decode with an index avoids copying the unbounded suffix per
+        # candidate brace (the old slicing was quadratic on brace-dense
+        # replies); attempts are capped for the same reason.
         decoder = json.JSONDecoder()
         data = None
         last_error: json.JSONDecodeError | None = None
+        failed_deep = False
+        attempts = 0
         for index, char in enumerate(content):
             if char != "{":
                 continue
+            attempts += 1
+            if attempts > _MAX_PARSE_ATTEMPTS:
+                break
             try:
-                candidate, _end = decoder.raw_decode(content[index:])
+                candidate, _end = decoder.raw_decode(content, index)
             except json.JSONDecodeError as error:
                 last_error = error
+                continue
+            except RecursionError:
+                failed_deep = True
                 continue
             # A span starting with "{" decodes to a JSON object by grammar.
             data = candidate
             break
         if data is None:
-            if last_error is None:
-                raise IntentError("the model reply contains no JSON") from None
-            raise IntentError(f"the model reply is not valid JSON: {last_error}") from last_error
+            if last_error is not None:
+                raise IntentError(
+                    f"the model reply is not valid JSON: {last_error}") from last_error
+            if failed_deep:
+                raise IntentError(
+                    "the model reply is not valid JSON: nesting too deep") from None
+            raise IntentError("the model reply contains no JSON") from None
     if not isinstance(data, dict):
         raise IntentError("the model reply must be a JSON object")
     return data
@@ -137,18 +157,37 @@ def post_chat(
         },
         method="POST",
     )
+    deadline = time.monotonic() + timeout
     try:
         with urllib.request.urlopen(
             http_request, timeout=timeout
         ) as response:
-            return json.loads(response.read().decode("utf-8"))
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                if time.monotonic() > deadline:
+                    raise IntentError(
+                        f"the endpoint response timed out after {timeout:g} seconds")
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > _MAX_RESPONSE_BYTES:
+                    raise IntentError(
+                        f"the endpoint response exceeds {_MAX_RESPONSE_BYTES} bytes")
+                chunks.append(chunk)
+            return json.loads(b"".join(chunks).decode("utf-8"))
+    except IntentError:
+        raise
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", "replace")[:200]
+        detail = error.read(8192).decode("utf-8", "replace")[:200]
         raise IntentError(f"the endpoint returned HTTP {error.code}: {detail}") from error
     except (urllib.error.URLError, TimeoutError) as error:
         raise IntentError(f"cannot reach the endpoint: {error}") from error
     except UnicodeDecodeError as error:
         raise IntentError(f"the endpoint returned invalid UTF-8: {error}") from error
+    except RecursionError as error:
+        raise IntentError("the endpoint returned invalid JSON: nesting too deep") from error
     except json.JSONDecodeError as error:
         raise IntentError(f"the endpoint returned invalid JSON: {error}") from error
 

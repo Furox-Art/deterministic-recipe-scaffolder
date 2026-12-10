@@ -256,10 +256,22 @@ def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
 
 
 def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Path, *args: object, **kwargs: object) -> int:
-        raise OSError("denied")
+    # write_files now creates files exclusively via Path.open("x"); fail
+    # any write-mode open while letting reads through untouched.
+    real_open = Path.open
 
-    monkeypatch.setattr(Path, "write_text", fail)
+    def fail(
+        self: Path, mode: str = "r", buffering: int = -1,
+        encoding: str | None = None, errors: str | None = None,
+        newline: str | None = None,
+    ) -> Any:
+        if any(flag in mode for flag in ("w", "x", "a", "+")):
+            raise OSError("denied")
+        return real_open(
+            self, mode, buffering=buffering, encoding=encoding,
+            errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "open", fail)
 
     with pytest.raises(RecipeError, match="cannot write"):
         write_files(_default_files("fibonacci"), tmp_path / "snippet")

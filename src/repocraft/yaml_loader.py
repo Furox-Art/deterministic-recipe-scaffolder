@@ -48,3 +48,25 @@ UniqueKeyLoader.add_constructor(
     yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
     _construct_mapping,
 )
+
+#: Cap on container visits when walking a loaded document. YAML aliases
+#: build a shared DAG cheaply, but schema validation traverses it expanded;
+#: a small document can otherwise encode exponential traversal work.
+MAX_EXPANSION_NODES = 1_000_000
+
+
+def expansion_exceeds(data: Any, limit: int = MAX_EXPANSION_NODES) -> bool:
+    """Return True when expanded traversal of ``data`` exceeds ``limit`` visits."""
+    count = 0
+    stack: list[Any] = [data]
+    while stack:
+        count += 1
+        if count > limit:
+            return True
+        item = stack.pop()
+        if isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return False

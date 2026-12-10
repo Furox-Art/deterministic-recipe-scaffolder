@@ -12,16 +12,37 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from repocraft.errors import SpecError
-from repocraft.yaml_loader import DuplicateKeyError, UnhashableKeyError, UniqueKeyLoader
+from repocraft.yaml_loader import (
+    DuplicateKeyError,
+    UnhashableKeyError,
+    UniqueKeyLoader,
+    expansion_exceeds,
+)
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema" / "spec.schema.json"
+
+_MAX_SPEC_BYTES = 16 * 1024 * 1024
+
+
+def _check_expansion(data: Any) -> None:
+    if expansion_exceeds(data):
+        raise SpecError(
+            "spec expansion exceeds the supported node limit "
+            "(possible YAML alias amplification)")
 
 
 def load_spec(path: Path) -> dict[str, Any]:
     """Read and validate a YAML spec file."""
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as error:
+        with path.open("rb") as handle:
+            raw = handle.read(_MAX_SPEC_BYTES + 1)
+    except OSError as error:
+        raise SpecError(f"cannot read spec {path}: {error}") from error
+    if len(raw) > _MAX_SPEC_BYTES:
+        raise SpecError(f"spec {path} exceeds {_MAX_SPEC_BYTES} bytes")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
         raise SpecError(f"cannot read spec {path}: {error}") from error
     return load_spec_text(text)
 
@@ -36,8 +57,11 @@ def load_spec_text(text: str) -> dict[str, Any]:
         raise SpecError(f"unhashable key {error.key!r} in spec") from error
     except yaml.YAMLError as error:
         raise SpecError(f"invalid YAML: {error}") from error
+    except RecursionError as error:
+        raise SpecError("invalid YAML: nesting exceeds the supported depth") from error
     if not isinstance(data, dict):
         raise SpecError("spec must be a mapping at the top level")
+    _check_expansion(data)
     return validate_spec(data)
 
 

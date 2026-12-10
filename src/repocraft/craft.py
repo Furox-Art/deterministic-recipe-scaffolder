@@ -15,11 +15,13 @@ import importlib.util
 import keyword
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from repocraft.errors import CraftError, IntentError
 from repocraft.intent import (
@@ -33,18 +35,23 @@ from repocraft.intent import (
 
 _NAME = re.compile(r"^[a-z][a-z0-9_]{0,49}$")
 _GATE_TIMEOUT_SECONDS = 60.0
+_MAX_GATE_OUTPUT_BYTES = 1024 * 1024
 
-_GATE_RUNNER = '''import sys
+_GATE_RUNNER = '''import os
+import sys
 import unittest
 
 suite = unittest.TestLoader().loadTestsFromName(sys.argv[1])
 result = unittest.TextTestRunner(verbosity=2).run(suite)
 print(
-    "REPOCRAFT_GATE tests={} failures={} errors={} successful={}".format(
-        result.testsRun, len(result.failures), len(result.errors), result.wasSuccessful()
-    )
+    f"REPOCRAFT_GATE tests={result.testsRun} "
+    f"failures={len(result.failures)} errors={len(result.errors)} "
+    f"successful={result.wasSuccessful()}",
+    flush=True,
 )
-raise SystemExit(0 if result.wasSuccessful() else 1)
+# os._exit skips atexit handlers, so generated code cannot print a fake
+# marker after the real one during interpreter shutdown.
+os._exit(0 if result.wasSuccessful() else 1)
 '''
 _GATE_MARKER = re.compile(
     r"REPOCRAFT_GATE tests=(\d+) failures=\d+ errors=\d+ successful=(True|False)"
@@ -220,45 +227,61 @@ def verify_craft(
     return VerifiedCraft(result=result, checks=tuple(checks))
 
 
+def _read_tail(handle: BinaryIO) -> str:
+    handle.seek(0, os.SEEK_END)
+    size = handle.tell()
+    handle.seek(max(0, size - _MAX_GATE_OUTPUT_BYTES))
+    return handle.read(min(size, _MAX_GATE_OUTPUT_BYTES)).decode(
+        "utf-8", "replace")
+
+
+def _terminate_gate_process(process: subprocess.Popen[bytes]) -> None:
+    """Kill the gate process group so spawned grandchildren cannot persist."""
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            process.kill()
+    else:
+        process.kill()
+    process.wait()
+
+
 def _run_gate(
     arguments: list[str], *, cwd: Path, timeout: float
 ) -> subprocess.CompletedProcess[str]:
     """Run one gate command confined to the sandbox directory, with a timeout.
 
-    subprocess.run kills the child when the timeout expires; the overrun is
-    then turned into a CraftError so a runaway proposal can never hang a gate.
-    Timeout output is normalized to text so the cause is identical on every
-    platform.
+    Output is spooled to temporary files (never buffered whole in memory)
+    and only a bounded tail is read back. On timeout the whole process
+    group is killed, so grandchildren a proposal spawned cannot outlive
+    the rejection; the overrun becomes a CraftError.
     """
-    try:
-        return subprocess.run(
+    with tempfile.TemporaryFile(mode="w+b") as outlog, \
+            tempfile.TemporaryFile(mode="w+b") as errlog:
+        process = subprocess.Popen(
             arguments,
             cwd=cwd,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout,
+            stdout=outlog,
+            stderr=errlog,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired as error:
-        _decode_timeout_output(error)
-        raise CraftError(
-            f"the craft gate timed out after {timeout:g} seconds and was killed;"
-            " the proposal is rejected"
-        ) from error
-
-
-def _decode_timeout_output(error: subprocess.TimeoutExpired) -> None:
-    """Normalize a timeout's captured output to ``str`` on every platform.
-
-    POSIX ``subprocess`` attaches raw bytes to ``TimeoutExpired`` even when the
-    gate runs in text mode, while Windows re-collects decoded text after the
-    kill. Decoding here keeps ``cause.output`` a deterministic ``str`` so the
-    fail-closed rejection behaves identically across platforms.
-    """
-    for attribute in ("output", "stdout", "stderr"):
-        value = getattr(error, attribute)
-        if isinstance(value, bytes):
-            setattr(error, attribute, value.decode("utf-8", errors="replace"))
+        try:
+            returncode = process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _terminate_gate_process(process)
+            # Carry the decoded spool tails on the cause, matching the
+            # text shape callers of the old capture_output path relied on.
+            error = subprocess.TimeoutExpired(
+                arguments, timeout,
+                output=_read_tail(outlog), stderr=_read_tail(errlog))
+            raise CraftError(
+                f"the craft gate timed out after {timeout:g} seconds and was killed;"
+                " the proposal is rejected"
+            ) from error
+        return subprocess.CompletedProcess(
+            arguments, returncode, _read_tail(outlog), _read_tail(errlog))
 
 
 def _ruff_available() -> bool:
