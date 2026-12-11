@@ -25,6 +25,7 @@ DEFAULT_MODEL = "gpt-4o-mini"
 _TIMEOUT_SECONDS = 60
 _MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 _MAX_PARSE_ATTEMPTS = 4096
+_MAX_NESTING_DEPTH = 512
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,22 @@ def chat_url(base_url: str) -> str:
     if base_url.endswith("/chat/completions"):
         return base_url
     return base_url.rstrip("/") + "/chat/completions"
+
+
+def _nesting_too_deep(value: Any) -> bool:
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children: Any = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth > _MAX_NESTING_DEPTH:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
 
 
 def parse_intent(content: str) -> dict[str, Any]:
@@ -111,6 +128,8 @@ def parse_intent(content: str) -> dict[str, Any]:
             raise IntentError("the model reply contains no JSON") from None
     if not isinstance(data, dict):
         raise IntentError("the model reply must be a JSON object")
+    if _nesting_too_deep(data):
+        raise IntentError("the model reply is not valid JSON: nesting too deep")
     return data
 
 
@@ -176,7 +195,10 @@ def post_chat(
                     raise IntentError(
                         f"the endpoint response exceeds {_MAX_RESPONSE_BYTES} bytes")
                 chunks.append(chunk)
-            return json.loads(b"".join(chunks).decode("utf-8"))
+            parsed = json.loads(b"".join(chunks).decode("utf-8"))
+            if _nesting_too_deep(parsed):
+                raise IntentError("the endpoint returned invalid JSON: nesting too deep")
+            return parsed
     except IntentError:
         raise
     except urllib.error.HTTPError as error:

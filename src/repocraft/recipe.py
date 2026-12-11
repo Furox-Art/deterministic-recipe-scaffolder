@@ -145,7 +145,13 @@ _MAX_RECIPE_BYTES = 16 * 1024 * 1024
 
 def _validate_generated_name(name: str) -> None:
     candidate = Path(name)
-    if not name or "\x00" in name or candidate.is_absolute() or ".." in candidate.parts:
+    if (
+        not name
+        or "\x00" in name
+        or candidate.is_absolute()
+        or candidate.anchor
+        or ".." in candidate.parts
+    ):
         raise RecipeError(f"unsafe generated file name {name!r}: escapes the output directory")
 
 

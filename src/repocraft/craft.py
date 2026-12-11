@@ -11,6 +11,7 @@ is written until every gate passes and the user confirms.
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib.util
 import keyword
 import os
@@ -243,6 +244,16 @@ def _terminate_gate_process(process: subprocess.Popen[bytes]) -> None:
         except (ProcessLookupError, PermissionError):
             process.kill()
     else:
+        taskkill = os.path.join(
+            os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe"
+        )
+        with contextlib.suppress(OSError):
+            subprocess.run(
+                [taskkill, "/F", "/T", "/PID", str(process.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         process.kill()
     process.wait()
 
