@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -164,6 +165,16 @@ def test_parse_intent_deep_span_and_attempt_cap() -> None:
     deep = 'x {"a": ' + "[" * 60000 + "]" * 60000 + "}"
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.parse_intent(deep)
+
+
+def test_parse_intent_rejects_nesting_beyond_limit_without_recursion_error() -> None:
+    shallow = '{"a": ' + "[" * 600 + "]" * 600 + "}"
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.parse_intent(shallow)
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.parse_intent("x " + shallow)
+    nested = intent_module.parse_intent('{"a": {"b": [1, {"c": []}]}}')
+    assert nested == {"a": {"b": [1, {"c": []}]}}
 
 
 def test_post_chat_deadline_and_decode_branches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -376,9 +387,22 @@ def test_terminate_gate_process_fallbacks(monkeypatch: pytest.MonkeyPatch) -> No
             calls.append("wait")
             return -9
 
+    taskkill_results: list[BaseException | None] = [None, OSError("no taskkill")]
+
+    def fake_run(arguments: list[str], **kwargs: object) -> None:
+        calls.append("taskkill " + " ".join(arguments[1:]))
+        error = taskkill_results.pop(0)
+        if error is not None:
+            raise error
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
     monkeypatch.setattr(os, "name", "nt")
     _terminate_gate_process(FakeProcess())  # type: ignore[arg-type]
-    assert calls == ["kill", "wait"]
+    assert calls == ["taskkill /F /T /PID 4242", "kill", "wait"]
+
+    calls.clear()
+    _terminate_gate_process(FakeProcess())  # type: ignore[arg-type]
+    assert calls == ["taskkill /F /T /PID 4242", "kill", "wait"]
 
     calls.clear()
 
@@ -386,6 +410,7 @@ def test_terminate_gate_process_fallbacks(monkeypatch: pytest.MonkeyPatch) -> No
         raise ProcessLookupError("gone")
 
     monkeypatch.setattr(os, "name", "posix")
+    monkeypatch.setattr(signal, "SIGKILL", 9, raising=False)
     monkeypatch.setattr(os, "killpg", failing_killpg, raising=False)
     _terminate_gate_process(FakeProcess())  # type: ignore[arg-type]
     assert calls == ["kill", "wait"]
