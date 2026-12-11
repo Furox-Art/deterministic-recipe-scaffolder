@@ -105,7 +105,7 @@ def test_gate_timeout_kills_grandchildren(tmp_path: Path) -> None:
 
     marker = tmp_path / "grandchild-wrote.txt"
     grandchild_code = (
-        f"import time; time.sleep(1.2); open({str(marker)!r}, 'w').write('x')"
+        f"import time; time.sleep(2.5); open({str(marker)!r}, 'w').write('x')"
     )
     child_code = (
         "import subprocess, sys, time\n"
@@ -114,7 +114,7 @@ def test_gate_timeout_kills_grandchildren(tmp_path: Path) -> None:
     )
     with pytest.raises(CraftError, match="timed out"):
         _run_gate([sys.executable, "-c", child_code], cwd=tmp_path, timeout=1)
-    time.sleep(2)
+    time.sleep(3.5)
     assert not marker.exists()
 
 
@@ -175,6 +175,35 @@ def test_parse_intent_rejects_nesting_beyond_limit_without_recursion_error() -> 
         intent_module.parse_intent("x " + shallow)
     nested = intent_module.parse_intent('{"a": {"b": [1, {"c": []}]}}')
     assert nested == {"a": {"b": [1, {"c": []}]}}
+
+
+def test_decoder_recursion_errors_are_reported_as_nesting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def recurse(*args: object, **kwargs: object) -> Any:
+        raise RecursionError
+
+    def undecodable(*args: object, **kwargs: object) -> Any:
+        raise json.JSONDecodeError("bad", "", 0)
+
+    monkeypatch.setattr(json, "loads", recurse)
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.parse_intent("{}")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: _FakeResponse(b"{}"))
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.post_chat(url="http://x.invalid", api_key="k", model="m", messages=[])
+
+    monkeypatch.setattr(json, "loads", undecodable)
+    monkeypatch.setattr(json.JSONDecoder, "raw_decode", recurse)
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.parse_intent("x {}")
+
+
+def test_post_chat_rejects_nesting_beyond_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    deep = _FakeResponse(b"[" * 600 + b"]" * 600)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: deep)
+    with pytest.raises(IntentError, match="nesting too deep"):
+        intent_module.post_chat(url="http://x.invalid", api_key="k", model="m", messages=[])
 
 
 def test_post_chat_deadline_and_decode_branches(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -68,16 +68,19 @@ def chat_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/chat/completions"
 
 
-def _nesting_too_deep(value: dict[str, Any] | list[Any]) -> bool:
-    stack: list[tuple[dict[str, Any] | list[Any], int]] = [(value, 1)]
+def _nesting_too_deep(value: Any) -> bool:
+    stack: list[tuple[Any, int]] = [(value, 1)]
     while stack:
         node, depth = stack.pop()
+        if isinstance(node, dict):
+            children: Any = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
         if depth > _MAX_NESTING_DEPTH:
             return True
-        children = node.values() if isinstance(node, dict) else node
-        stack.extend(
-            (child, depth + 1) for child in children if isinstance(child, (dict, list))
-        )
+        stack.extend((child, depth + 1) for child in children)
     return False
 
 
@@ -192,7 +195,10 @@ def post_chat(
                     raise IntentError(
                         f"the endpoint response exceeds {_MAX_RESPONSE_BYTES} bytes")
                 chunks.append(chunk)
-            return json.loads(b"".join(chunks).decode("utf-8"))
+            parsed = json.loads(b"".join(chunks).decode("utf-8"))
+            if _nesting_too_deep(parsed):
+                raise IntentError("the endpoint returned invalid JSON: nesting too deep")
+            return parsed
     except IntentError:
         raise
     except urllib.error.HTTPError as error:
