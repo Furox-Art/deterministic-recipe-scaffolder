@@ -129,7 +129,7 @@ def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
 def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     real_open = Path.open
 
-    def fail(self: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+    def fail(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
         if isinstance(mode, str) and mode.startswith("x"):
             raise OSError("denied")
         return real_open(self, mode, *args, **kwargs)

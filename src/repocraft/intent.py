@@ -178,7 +178,15 @@ class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
     The stdlib redirect handler only removes content-* headers, so the
     bearer key would otherwise leak to an unintended redirect target."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is not None:
             old_host = urllib.parse.urlparse(req.full_url).hostname
@@ -188,7 +196,7 @@ class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
         return redirected
 
 
-def _open_request(http_request: urllib.request.Request, timeout: float | None = None):
+def _open_request(http_request: urllib.request.Request, timeout: float | None = None) -> Any:
     """Open with the auth-stripping redirect handler (test seam)."""
     return urllib.request.build_opener(_StripAuthOnRedirect()).open(
         http_request, timeout=timeout
