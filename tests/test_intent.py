@@ -20,6 +20,8 @@ from repocraft.intent import (
 )
 from repocraft.recipe import Recipe, load_recipes
 
+import repocraft.intent as intent_module
+
 RECIPES = load_recipes()
 
 
@@ -69,6 +71,7 @@ def _install_urlopen(
         return _FakeResponse(payload)
 
     monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(intent_module, "_open_request", fake)
 
 
 def test_system_prompt_lists_the_catalog_deterministically() -> None:

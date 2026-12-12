@@ -71,7 +71,7 @@ class _FakeResponse:
 def test_post_chat_bounds_response_body(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _FakeResponse(b"x" * (17 * 1024 * 1024))
     monkeypatch.setattr(
-        urllib.request, "urlopen", lambda req, timeout=None: fake
+        intent_module, "_open_request", lambda req, timeout=None: fake
     )
     with pytest.raises(IntentError, match="exceeds"):
         intent_module.post_chat(url="http://example.invalid", api_key="k",
@@ -189,7 +189,7 @@ def test_decoder_recursion_errors_are_reported_as_nesting(
     monkeypatch.setattr(json, "loads", recurse)
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.parse_intent("{}")
-    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: _FakeResponse(b"{}"))
+    monkeypatch.setattr(intent_module, "_open_request", lambda req, timeout=None: _FakeResponse(b"{}"))
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.post_chat(url="http://x.invalid", api_key="k", model="m", messages=[])
 
@@ -201,7 +201,7 @@ def test_decoder_recursion_errors_are_reported_as_nesting(
 
 def test_post_chat_rejects_nesting_beyond_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     deep = _FakeResponse(b"[" * 600 + b"]" * 600)
-    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: deep)
+    monkeypatch.setattr(intent_module, "_open_request", lambda req, timeout=None: deep)
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.post_chat(url="http://x.invalid", api_key="k", model="m", messages=[])
 
@@ -218,7 +218,7 @@ def test_post_chat_deadline_and_decode_branches(monkeypatch: pytest.MonkeyPatch)
             return None
 
     monkeypatch.setattr(
-        urllib.request, "urlopen",
+        intent_module, "_open_request",
         lambda req, timeout=None: EndlessResponse(),
     )
     with pytest.raises(IntentError, match="timed out"):
@@ -239,7 +239,7 @@ def test_post_chat_deadline_and_decode_branches(monkeypatch: pytest.MonkeyPatch)
             return None
 
     monkeypatch.setattr(
-        urllib.request, "urlopen",
+        intent_module, "_open_request",
         lambda req, timeout=None: BadUtf8Response(),
     )
     with pytest.raises(IntentError, match="invalid UTF-8"):
@@ -248,7 +248,7 @@ def test_post_chat_deadline_and_decode_branches(monkeypatch: pytest.MonkeyPatch)
 
     deep_resp = _FakeResponse(b"[" * 60000 + b"]" * 60000)
     monkeypatch.setattr(
-        urllib.request, "urlopen",
+        intent_module, "_open_request",
         lambda req, timeout=None: deep_resp,
     )
     with pytest.raises(IntentError, match="nesting too deep"):
@@ -420,6 +420,7 @@ def test_terminate_gate_process_fallbacks(monkeypatch: pytest.MonkeyPatch) -> No
 
     def fake_run(arguments: list[str], **kwargs: object) -> None:
         calls.append("taskkill " + " ".join(arguments[1:]))
+        assert arguments[0].endswith("taskkill.exe")
         error = taskkill_results.pop(0)
         if error is not None:
             raise error

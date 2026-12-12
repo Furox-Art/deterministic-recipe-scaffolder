@@ -42,7 +42,8 @@ changes.
 
 Version 0.4.0 adds the `craft` path: a model writes a free-form snippet and
 repocraft verifies it — python syntax, that the generated tests import the
-module, ruff when it is installed, and the generated tests themselves — before
+module, ruff when the ruff Python package is installed (run via
+`python -m ruff`), and the generated tests themselves — before
 the confirmation prompt and the no-overwrite rules apply.
 
 Version 0.3.0 adds the optional AI intent layer and three new recipes:
@@ -177,8 +178,9 @@ Gates, in order:
 
 1. python syntax of the code and the test;
 2. the test must import the proposed module by name;
-3. ruff on the generated files, when ruff is installed; fixable findings are
-   auto-fixed first and the check is marked accordingly;
+3. ruff on the generated files, when the ruff Python package is installed
+   (run via `python -m ruff`); fixable findings are auto-fixed first and the
+   check is marked accordingly;
 4. the generated unittest file must run and pass at least one test;
 5. the confirmation prompt shows the code and every check that passed.
 
@@ -248,15 +250,15 @@ overwrites or merges into existing work.
 | Field | Required | Meaning |
 |---|---|---|
 | `schema_version` | yes | Must be `1`. |
-| `project.name` | yes | Distribution name, lowercase letters, digits, and hyphens. |
-| `project.package` | yes | Import package name, lowercase letters, digits, and underscores. |
+| `project.name` | yes | Distribution name: starts with a letter, 2–50 lowercase letters, digits, and hyphens, and ends with a letter or digit. |
+| `project.package` | yes | Import package name: starts with a letter, 2–50 lowercase letters, digits, and underscores. |
 | `project.description` | yes | One-line description, 10 to 200 characters. |
 | `project.type` | yes | `library` or `cli`. |
 | `project.license` | yes | `MIT` or `Apache-2.0`. |
 | `project.author` | yes | Copyright holder and package author. |
 | `project.version` | no | Semantic version, default `0.1.0`. |
 | `project.python` | no | `>=3.10` through `>=3.14`, default `>=3.10`. |
-| `project.cli.command` | for `cli` | Console script name. Forbidden for `library`. |
+| `project.cli.command` | for `cli` | Console script name: starts with a letter, 2–30 lowercase letters, digits, and hyphens. Forbidden for `library`. |
 | `project.repository` | no | `owner`, `name`, and `private` (default `true`). |
 
 ## Determinism contract
@@ -267,7 +269,8 @@ For fixed input and a fixed `repocraft` version:
 - recipe output depends only on the recipe version and validated parameters;
 - recipe matching and error ordering are deterministic;
 - entries are rendered in sorted order;
-- files use LF line endings and a trailing newline;
+- files use LF line endings and a trailing newline (empty marker files such
+  as `py.typed` are copied verbatim and stay empty);
 - no timestamps, random identifiers, model output, or environment values are
   embedded;
 - the generated MIT copyright line carries the author but no year.

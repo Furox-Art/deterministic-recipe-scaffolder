@@ -169,7 +169,7 @@ def verify_craft(
     try:
         ast.parse(result.code)
         test_tree = ast.parse(result.test)
-    except SyntaxError as error:
+    except (SyntaxError, ValueError) as error:
         raise CraftError(f"the generated code has a syntax error: {error}") from error
     checks.append("python syntax")
     if result.name not in _top_level_imports(test_tree):
@@ -203,7 +203,7 @@ def verify_craft(
                 result = CraftResult(name=result.name, code=fixed_code, test=fixed_test)
                 try:
                     fixed_tree = ast.parse(result.test)
-                except SyntaxError as error:
+                except (SyntaxError, ValueError) as error:
                     raise CraftError(
                         f"the generated code has a syntax error: {error}") from error
                 if result.name not in _top_level_imports(fixed_tree):
@@ -258,6 +258,19 @@ def _terminate_gate_process(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
+#: Environment keys a gate subprocess may inherit. Generated (untrusted)
+#: code runs under _run_gate during verification, before user approval, so
+#: it must never see credentials or other ambient secrets from the caller.
+_GATE_ENV_KEYS = (
+    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "TZ",
+)
+
+
+def _gate_env() -> dict[str, str]:
+    return {key: os.environ[key] for key in _GATE_ENV_KEYS if key in os.environ}
+
+
 def _run_gate(
     arguments: list[str], *, cwd: Path, timeout: float
 ) -> subprocess.CompletedProcess[str]:
@@ -273,6 +286,7 @@ def _run_gate(
         process = subprocess.Popen(
             arguments,
             cwd=cwd,
+            env=_gate_env(),
             stdout=outlog,
             stderr=errlog,
             stdin=subprocess.DEVNULL,

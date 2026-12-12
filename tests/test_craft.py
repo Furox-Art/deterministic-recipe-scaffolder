@@ -26,6 +26,8 @@ from repocraft.craft import (
 )
 from repocraft.errors import CraftError
 
+import repocraft.intent as intent_module
+
 GOOD_CODE = '''"""Addition utilities."""
 
 
@@ -198,6 +200,7 @@ def _install_urlopen(
         return _FakeResponse(payload)
 
     monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(intent_module, "_open_request", fake)
 
 
 def _craft_reply() -> str:

@@ -57,6 +57,8 @@ def load_spec_text(text: str) -> dict[str, Any]:
         raise SpecError(f"unhashable key {error.key!r} in spec") from error
     except yaml.YAMLError as error:
         raise SpecError(f"invalid YAML: {error}") from error
+    except ValueError as error:
+        raise SpecError(f"invalid YAML: {error}") from error
     except RecursionError as error:
         raise SpecError("invalid YAML: nesting exceeds the supported depth") from error
     if not isinstance(data, dict):

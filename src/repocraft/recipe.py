@@ -8,7 +8,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -145,12 +145,22 @@ _MAX_RECIPE_BYTES = 16 * 1024 * 1024
 
 def _validate_generated_name(name: str) -> None:
     candidate = Path(name)
+    # Path("/abs/x") is not absolute on Windows (no drive), yet it is rooted
+    # and escapes the output directory there; check both path flavours so a
+    # POSIX-absolute or drive-relative name is refused on every platform.
+    windows_candidate = PureWindowsPath(name)
     if (
         not name
         or "\x00" in name
         or candidate.is_absolute()
         or candidate.anchor
+        or PurePosixPath(name).is_absolute()
+        or windows_candidate.is_absolute()
+        or windows_candidate.drive
+        or name.startswith(("/", "\\"))
         or ".." in candidate.parts
+        or ".." in windows_candidate.parts
+        or ".." in PurePosixPath(name).parts
     ):
         raise RecipeError(f"unsafe generated file name {name!r}: escapes the output directory")
 
@@ -230,6 +240,8 @@ def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) 
     except UnhashableKeyError as error:
         raise RecipeError(f"unhashable key {error.key!r} in recipe") from error
     except yaml.YAMLError as error:
+        raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
+    except ValueError as error:
         raise RecipeError(f"invalid YAML in recipe {entry.name}: {error}") from error
     except RecursionError as error:
         raise RecipeError(

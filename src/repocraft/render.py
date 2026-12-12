@@ -108,17 +108,32 @@ def render_project(
             entries, destinations, strict=True
         )
     ]
+    written: list[Path] = []
+
+    def _rollback() -> None:
+        for path in written:
+            path.unlink(missing_ok=True)
+
     for destination, text in rendered:
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
+            _rollback()
             raise RenderError(
                 f"cannot create directory {destination.parent}: {error}"
             ) from error
+        created = False
         try:
-            destination.write_text(text, encoding="utf-8", newline="\n")
-        except OSError as error:
+            # Exclusive create: never follows a symlink planted at destination.
+            with destination.open("x", encoding="utf-8", newline="\n") as handle:
+                created = True
+                handle.write(text)
+        except (OSError, UnicodeEncodeError) as error:
+            _rollback()
+            if created:
+                destination.unlink(missing_ok=True)
             raise RenderError(f"cannot write {destination}: {error}") from error
+        written.append(destination)
     return destinations
 
 

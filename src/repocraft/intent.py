@@ -8,6 +8,8 @@ guarantees are unchanged.
 
 from __future__ import annotations
 
+import contextlib
+import http.client
 import json
 import os
 import time
@@ -90,7 +92,11 @@ def parse_intent(content: str) -> dict[str, Any]:
         data = json.loads(content)
     except RecursionError as error:
         raise IntentError("the model reply is not valid JSON: nesting too deep") from error
-    except json.JSONDecodeError:
+    except ValueError as error:
+        if not isinstance(error, json.JSONDecodeError):
+            raise IntentError(
+                "the model reply is not valid JSON: integer digit limit exceeded"
+            ) from error
         # Find the first brace-delimited span that actually parses: a greedy
         # regex would swallow braces mentioned in surrounding prose.
         # raw_decode with an index avoids copying the unbounded suffix per
@@ -99,6 +105,7 @@ def parse_intent(content: str) -> dict[str, Any]:
         decoder = json.JSONDecoder()
         data = None
         last_error: json.JSONDecodeError | None = None
+        last_value_error: ValueError | None = None
         failed_deep = False
         attempts = 0
         for index, char in enumerate(content):
@@ -115,6 +122,13 @@ def parse_intent(content: str) -> dict[str, Any]:
             except RecursionError:
                 failed_deep = True
                 continue
+            except ValueError as error:
+                # e.g. an integer exceeding the digit limit inside one
+                # candidate span; keep scanning, but remember the failure so
+                # an all-candidates-failed reply reports it instead of a
+                # misleading "contains no JSON".
+                last_value_error = error
+                continue
             # A span starting with "{" decodes to a JSON object by grammar.
             data = candidate
             break
@@ -122,6 +136,9 @@ def parse_intent(content: str) -> dict[str, Any]:
             if last_error is not None:
                 raise IntentError(
                     f"the model reply is not valid JSON: {last_error}") from last_error
+            if last_value_error is not None:
+                raise IntentError(
+                    f"the model reply is not valid JSON: {last_value_error}") from last_value_error
             if failed_deep:
                 raise IntentError(
                     "the model reply is not valid JSON: nesting too deep") from None
@@ -155,6 +172,29 @@ def request_intent(
     return _validate_intent(parse_intent(chat_content(payload)), recipes)
 
 
+class _StripAuthOnRedirect(urllib.request.HTTPRedirectHandler):
+    """Drop the Authorization header when a redirect changes host.
+
+    The stdlib redirect handler only removes content-* headers, so the
+    bearer key would otherwise leak to an unintended redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            old_host = urllib.parse.urlparse(req.full_url).hostname
+            new_host = urllib.parse.urlparse(newurl).hostname
+            if old_host != new_host:
+                redirected.remove_header("Authorization")
+        return redirected
+
+
+def _open_request(http_request: urllib.request.Request, timeout: float | None = None):
+    """Open with the auth-stripping redirect handler (test seam)."""
+    return urllib.request.build_opener(_StripAuthOnRedirect()).open(
+        http_request, timeout=timeout
+    )
+
+
 def post_chat(
     *,
     url: str,
@@ -178,15 +218,19 @@ def post_chat(
     )
     deadline = time.monotonic() + timeout
     try:
-        with urllib.request.urlopen(
-            http_request, timeout=timeout
-        ) as response:
+        with _open_request(http_request, timeout=timeout) as response:
             chunks: list[bytes] = []
             total = 0
             while True:
-                if time.monotonic() > deadline:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise IntentError(
                         f"the endpoint response timed out after {timeout:g} seconds")
+                raw = getattr(getattr(response, "fp", None), "raw", None)
+                sock = getattr(raw, "_sock", None)
+                if sock is not None:
+                    with contextlib.suppress(OSError):
+                        sock.settimeout(remaining)
                 chunk = response.read(65536)
                 if not chunk:
                     break
@@ -202,16 +246,20 @@ def post_chat(
     except IntentError:
         raise
     except urllib.error.HTTPError as error:
-        detail = error.read(8192).decode("utf-8", "replace")[:200]
+        detail = ""
+        with contextlib.suppress(Exception):
+            detail = error.read(8192).decode("utf-8", "replace")[:200]
         raise IntentError(f"the endpoint returned HTTP {error.code}: {detail}") from error
-    except (urllib.error.URLError, TimeoutError) as error:
-        raise IntentError(f"cannot reach the endpoint: {error}") from error
     except UnicodeDecodeError as error:
         raise IntentError(f"the endpoint returned invalid UTF-8: {error}") from error
     except RecursionError as error:
         raise IntentError("the endpoint returned invalid JSON: nesting too deep") from error
     except json.JSONDecodeError as error:
         raise IntentError(f"the endpoint returned invalid JSON: {error}") from error
+    except ValueError as error:
+        raise IntentError(f"the endpoint returned invalid JSON: {error}") from error
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException) as error:
+        raise IntentError(f"cannot reach the endpoint: {error}") from error
 
 
 def chat_content(payload: Any) -> str:

@@ -127,10 +127,14 @@ def test_output_blocked_by_a_file_is_reported(tmp_path: Path) -> None:
 
 
 def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def fail(self: Path, *args: object, **kwargs: object) -> int:
-        raise OSError("denied")
+    real_open = Path.open
 
-    monkeypatch.setattr(Path, "write_text", fail)
+    def fail(self: Path, mode: str = "r", *args: object, **kwargs: object) -> object:
+        if isinstance(mode, str) and mode.startswith("x"):
+            raise OSError("denied")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail)
 
     with pytest.raises(RenderError, match="cannot write"):
         render_project(load_spec(FIXTURES / "library.yaml"), tmp_path / "project")
