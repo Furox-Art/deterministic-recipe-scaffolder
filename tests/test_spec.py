@@ -34,6 +34,11 @@ def test_load_library_spec_applies_defaults() -> None:
     assert "repository" not in project
 
 
+def test_integer_digit_limit_is_reported_as_invalid_yaml() -> None:
+    with pytest.raises(SpecError, match="invalid YAML"):
+        load_spec_text("name: " + "1" * 5000 + "\n")
+
+
 def test_load_cli_spec_keeps_explicit_values() -> None:
     spec = load_spec(FIXTURES / "cli.yaml")
     project = spec["project"]

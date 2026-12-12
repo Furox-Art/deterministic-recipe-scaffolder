@@ -118,6 +118,44 @@ def test_parse_intent_rejects_unusable_replies(content: str, fragment: str) -> N
         parse_intent(content)
 
 
+def test_parse_intent_reports_integer_digit_limit_in_whole_reply() -> None:
+    with pytest.raises(IntentError, match="integer digit limit"):
+        parse_intent('{"n": ' + "1" * 5000 + "}")
+
+
+def test_parse_intent_reports_digit_limit_from_candidate_scan() -> None:
+    with pytest.raises(IntentError, match="Exceeds the limit"):
+        parse_intent('prose {"n": ' + "1" * 5000 + "} tail")
+
+
+def test_redirect_handler_strips_authorization_only_across_hosts() -> None:
+    handler = intent_module._StripAuthOnRedirect()
+    request = urllib.request.Request(
+        "https://api.example.test/v1", headers={"Authorization": "Bearer secret"}
+    )
+    same = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://api.example.test/v2"
+    )
+    assert same is not None
+    assert same.get_header("Authorization") == "Bearer secret"
+    cross = handler.redirect_request(
+        request, None, 302, "Found", {}, "https://other.example.test/v2"
+    )
+    assert cross is not None
+    assert cross.get_header("Authorization") is None
+    with pytest.raises(urllib.error.HTTPError):
+        handler.redirect_request(request, None, 200, "OK", {}, "https://api.example.test/v2")
+
+
+def test_request_intent_reports_digit_limit_in_endpoint_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    capture: dict[str, Any] = {}
+    _install_urlopen(monkeypatch, b'{"n": ' + b"1" * 5000 + b"}", capture)
+    with pytest.raises(IntentError, match="invalid JSON"):
+        request_intent("draw a triangle", RECIPES, api_key="secret")
+
+
 def test_request_intent_returns_a_validated_intent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

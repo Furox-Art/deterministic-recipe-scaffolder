@@ -140,6 +140,57 @@ def test_write_failure_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         render_project(load_spec(FIXTURES / "library.yaml"), tmp_path / "project")
 
 
+def test_later_write_failure_rolls_back_earlier_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = Path.open
+    calls = {"count": 0}
+
+    def fail_second(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if isinstance(mode, str) and mode.startswith("x"):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise OSError("denied on second file")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_second)
+    output = tmp_path / "project"
+    with pytest.raises(RenderError, match="cannot write"):
+        render_project(load_spec(FIXTURES / "library.yaml"), output)
+    assert _relative_files(output) == []
+
+
+def test_failed_write_removes_partially_created_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_open = Path.open
+
+    class FailingHandle:
+        def write(self, text: str) -> None:
+            raise OSError("disk full")
+
+        def __enter__(self) -> FailingHandle:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def fail_write(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if isinstance(mode, str) and mode.startswith("x"):
+            real_open(self, mode, *args, **kwargs).close()
+            return FailingHandle()
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_write)
+    spec = load_spec(FIXTURES / "library.yaml")
+    planned = render_project(spec, tmp_path / "planned", dry_run=True)
+    output = tmp_path / "project"
+    with pytest.raises(RenderError, match="cannot write"):
+        render_project(spec, output)
+    first = planned[0].relative_to(tmp_path / "planned")
+    assert not (output / first).exists()
+
+
 def test_python_floor_controls_classifiers_and_target(tmp_path: Path) -> None:
     output = tmp_path / "project"
     render_project(_spec(python=">=3.13"), output)

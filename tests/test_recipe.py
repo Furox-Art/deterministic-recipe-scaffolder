@@ -316,6 +316,13 @@ def test_invalid_yaml_is_reported(tmp_path: Path) -> None:
         load_recipes(root)
 
 
+def test_integer_digit_limit_is_reported_as_invalid_yaml(tmp_path: Path) -> None:
+    root = tmp_path / "recipes"
+    _write_recipe(root, raw="id: " + "1" * 5000 + "\n")
+    with pytest.raises(RecipeError, match="invalid YAML in recipe"):
+        load_recipes(root)
+
+
 def test_non_mapping_recipe_is_rejected(tmp_path: Path) -> None:
     root = tmp_path / "recipes"
     _write_recipe(root, raw="- item\n")
