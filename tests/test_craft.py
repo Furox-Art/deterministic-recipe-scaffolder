@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+import repocraft.intent as intent_module
 from repocraft.craft import (
     _GATE_TIMEOUT_SECONDS,
     CraftResult,
@@ -25,8 +26,6 @@ from repocraft.craft import (
     verify_craft,
 )
 from repocraft.errors import CraftError
-
-import repocraft.intent as intent_module
 
 GOOD_CODE = '''"""Addition utilities."""
 

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+import repocraft.intent as intent_module
 from repocraft.errors import IntentError, RecipeError
 from repocraft.intent import (
     chat_url,
@@ -19,8 +20,6 @@ from repocraft.intent import (
     system_prompt,
 )
 from repocraft.recipe import Recipe, load_recipes
-
-import repocraft.intent as intent_module
 
 RECIPES = load_recipes()
 

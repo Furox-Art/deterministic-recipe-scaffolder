@@ -15,8 +15,6 @@ import signal
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -189,7 +187,9 @@ def test_decoder_recursion_errors_are_reported_as_nesting(
     monkeypatch.setattr(json, "loads", recurse)
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.parse_intent("{}")
-    monkeypatch.setattr(intent_module, "_open_request", lambda req, timeout=None: _FakeResponse(b"{}"))
+    monkeypatch.setattr(
+        intent_module, "_open_request", lambda req, timeout=None: _FakeResponse(b"{}")
+    )
     with pytest.raises(IntentError, match="nesting too deep"):
         intent_module.post_chat(url="http://x.invalid", api_key="k", model="m", messages=[])
 
