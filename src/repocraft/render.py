@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -63,9 +64,7 @@ def toml_string(value: str) -> str:
     for character in value:
         code = ord(character)
         if 0xD800 <= code <= 0xDFFF:
-            raise RenderError(
-                f"cannot render U+{code:04X}: a lone surrogate is not valid UTF-8"
-            )
+            raise RenderError(f"cannot render U+{code:04X}: a lone surrogate is not valid UTF-8")
         escape = _TOML_ESCAPES.get(character)
         if escape is not None:
             parts.append(escape)
@@ -77,9 +76,7 @@ def toml_string(value: str) -> str:
     return "".join(parts)
 
 
-def render_project(
-    spec: dict[str, Any], out_dir: Path, *, dry_run: bool = False
-) -> list[Path]:
+def render_project(spec: dict[str, Any], out_dir: Path, *, dry_run: bool = False) -> list[Path]:
     """Render the spec into out_dir and return the written paths.
 
     An existing, non-empty directory is refused rather than overwritten. With
@@ -104,9 +101,7 @@ def render_project(
     # that refuses a value leaves no half-written output directory behind.
     rendered = [
         (destination, _render_entry(source, is_template, context))
-        for (source, _, is_template), destination in zip(
-            entries, destinations, strict=True
-        )
+        for (source, _, is_template), destination in zip(entries, destinations, strict=True)
     ]
     written: list[Path] = []
 
@@ -119,9 +114,7 @@ def render_project(
             destination.parent.mkdir(parents=True, exist_ok=True)
         except OSError as error:
             _rollback()
-            raise RenderError(
-                f"cannot create directory {destination.parent}: {error}"
-            ) from error
+            raise RenderError(f"cannot create directory {destination.parent}: {error}") from error
         created = False
         try:
             # Exclusive create: never follows a symlink planted at destination.
@@ -177,8 +170,15 @@ def _at_least(version: str, minimum: str) -> bool:
     )
 
 
+@lru_cache(maxsize=1)
 def template_environment() -> Environment:
-    """Return the shared deterministic Jinja environment."""
+    """Return the shared deterministic Jinja environment.
+
+    Cached process-wide: building a fresh Environment per template discards
+    Jinja's compiled-template cache and re-reads/reparses every template
+    file on each render. The environment is only mutated at construction
+    (filter registration below), so sharing it is safe.
+    """
     # GitHub Actions uses ${{ ... }}; custom delimiters keep Jinja out of its way.
     environment = Environment(
         loader=FileSystemLoader(str(TEMPLATES)),

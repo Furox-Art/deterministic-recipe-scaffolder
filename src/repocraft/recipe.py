@@ -221,7 +221,15 @@ def _load_schema() -> dict[str, Any]:
 def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) -> Recipe:
     try:
         with entry.open("rb") as handle:
-            raw = handle.read(_MAX_RECIPE_BYTES + 1)
+            chunks: list[bytes] = []
+            remaining = _MAX_RECIPE_BYTES + 1
+            while remaining > 0:
+                chunk = handle.read(min(65536, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw = b"".join(chunks)
     except OSError as error:
         raise RecipeError(f"cannot read recipe {entry.name}: {error}") from error
     if len(raw) > _MAX_RECIPE_BYTES:

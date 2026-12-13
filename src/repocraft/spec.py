@@ -36,7 +36,15 @@ def load_spec(path: Path) -> dict[str, Any]:
     """Read and validate a YAML spec file."""
     try:
         with path.open("rb") as handle:
-            raw = handle.read(_MAX_SPEC_BYTES + 1)
+            chunks: list[bytes] = []
+            remaining = _MAX_SPEC_BYTES + 1
+            while remaining > 0:
+                chunk = handle.read(min(65536, remaining))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                remaining -= len(chunk)
+            raw = b"".join(chunks)
     except OSError as error:
         raise SpecError(f"cannot read spec {path}: {error}") from error
     if len(raw) > _MAX_SPEC_BYTES:
