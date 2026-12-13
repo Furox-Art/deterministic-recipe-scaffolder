@@ -18,18 +18,17 @@ GOLDEN = TESTS / "golden"
 # A non-BMP character, a quote, a backslash, DEL, and control characters
 # that TOML forbids raw inside a basic string.
 _HOSTILE_DESCRIPTION = (
-    'A \U0001D11E clef, a "quote", a \\ backslash, '
-    "\x00\x01\x08\t\n\x0b\x0c\r\x1f\x7f and more."
+    'A \U0001d11e clef, a "quote", a \\ backslash, \x00\x01\x08\t\n\x0b\x0c\r\x1f\x7f and more.'
 )
-_HOSTILE_AUTHOR = 'Ada "\U0001D11E" \\ \x7f\x1f'
+_HOSTILE_AUTHOR = 'Ada "\U0001d11e" \\ \x7f\x1f'
 
 # The exact TOML basic strings the renderer must emit. Asserting the literal
 # keeps this test runnable on Python 3.10, which has no tomllib.
 _EXPECTED_DESCRIPTION = (
-    '"A \U0001D11E clef, a \\"quote\\", a \\\\ backslash, '
+    '"A \U0001d11e clef, a \\"quote\\", a \\\\ backslash, '
     '\\u0000\\u0001\\b\\t\\n\\u000B\\f\\r\\u001F\\u007F and more."'
 )
-_EXPECTED_AUTHOR = '"Ada \\"\U0001D11E\\" \\\\ \\u007F\\u001F"'
+_EXPECTED_AUTHOR = '"Ada \\"\U0001d11e\\" \\\\ \\u007F\\u001F"'
 
 
 def _relative_files(root: Path) -> list[str]:
@@ -47,6 +46,19 @@ def _spec(**overrides: object) -> dict[str, Any]:
     }
     project.update(overrides)
     return validate_spec({"schema_version": 1, "project": project})
+
+
+def test_private_repository_is_noted_in_readme(tmp_path: Path) -> None:
+    spec = _spec(repository={"owner": "owner", "name": "repo", "private": True})
+    output = tmp_path / "project"
+    render_project(spec, output)
+    assert "This repository is private." in (output / "README.md").read_text(encoding="utf-8")
+    public = _spec(repository={"owner": "owner", "name": "repo", "private": False})
+    public_output = tmp_path / "public-project"
+    render_project(public, public_output)
+    assert "This repository is private." not in (public_output / "README.md").read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize("name", ["library", "cli"])
@@ -206,14 +218,12 @@ def test_python_floor_controls_classifiers_and_target(tmp_path: Path) -> None:
 
 def test_pyproject_toml_escapes_hostile_metadata(tmp_path: Path) -> None:
     output = tmp_path / "project"
-    render_project(
-        _spec(description=_HOSTILE_DESCRIPTION, author=_HOSTILE_AUTHOR), output
-    )
+    render_project(_spec(description=_HOSTILE_DESCRIPTION, author=_HOSTILE_AUTHOR), output)
 
     text = (output / "pyproject.toml").read_text(encoding="utf-8")
     assert f"description = {_EXPECTED_DESCRIPTION}" in text
     assert f"authors = [{{ name = {_EXPECTED_AUTHOR} }}]" in text
-    assert "\U0001D11E" in text
+    assert "\U0001d11e" in text
     assert "ud834" not in text
 
 
@@ -223,7 +233,5 @@ def test_lone_surrogate_is_refused_before_anything_is_written(
     output = tmp_path / "project"
 
     with pytest.raises(RenderError, match="surrogate"):
-        render_project(
-            _spec(description="A lone \ud834 surrogate in the description."), output
-        )
+        render_project(_spec(description="A lone \ud834 surrogate in the description."), output)
     assert not output.exists()

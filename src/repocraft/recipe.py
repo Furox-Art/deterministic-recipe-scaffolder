@@ -7,6 +7,7 @@ import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any
@@ -68,9 +69,7 @@ def load_recipes(base: Traversable | None = None) -> tuple[Recipe, ...]:
     schema = _load_schema()
     entries = sorted(root.iterdir(), key=lambda entry: entry.name)
     recipes = tuple(
-        _load_recipe(root, entry, schema)
-        for entry in entries
-        if entry.name.endswith(".yaml")
+        _load_recipe(root, entry, schema) for entry in entries if entry.name.endswith(".yaml")
     )
     if not recipes:
         raise RecipeError(f"no recipes found in {root}")
@@ -115,16 +114,13 @@ def resolve_parameters(recipe: Recipe, overrides: Mapping[str, str]) -> dict[str
         value = int(raw)
         if not parameter.minimum <= value <= parameter.maximum:
             raise RecipeError(
-                f"parameter {name!r} must be between "
-                f"{parameter.minimum} and {parameter.maximum}"
+                f"parameter {name!r} must be between {parameter.minimum} and {parameter.maximum}"
             )
         values[name] = value
     return values
 
 
-def render_recipe(
-    recipe: Recipe, parameters: Mapping[str, int]
-) -> tuple[GeneratedFile, ...]:
+def render_recipe(recipe: Recipe, parameters: Mapping[str, int]) -> tuple[GeneratedFile, ...]:
     """Render the recipe's code and test files from validated parameters."""
     environment = template_environment()
     context = dict(parameters)
@@ -210,6 +206,7 @@ def write_files(
     return targets
 
 
+@lru_cache(maxsize=1)
 def _load_schema() -> dict[str, Any]:
     text = (
         resources.files("repocraft")
@@ -252,7 +249,8 @@ def _load_recipe(root: Traversable, entry: Traversable, schema: dict[str, Any]) 
     if expansion_exceeds(data):
         raise RecipeError(
             f"recipe {entry.name} expansion exceeds the supported node limit "
-            "(possible YAML alias amplification)")
+            "(possible YAML alias amplification)"
+        )
     details = _format_errors(Draft202012Validator(schema), data)
     if details:
         raise RecipeError(f"invalid recipe {entry.name}: {details}")
@@ -280,9 +278,7 @@ def _parse_parameters(
     parameters: list[Parameter] = []
     for name in sorted(raw):
         if name in _JINJA_LITERALS:
-            raise RecipeError(
-                f"parameter {name!r} is a Jinja literal and cannot be used as a name"
-            )
+            raise RecipeError(f"parameter {name!r} is a Jinja literal and cannot be used as a name")
         definition = raw[name]
         minimum: int = definition["minimum"]
         maximum: int = definition["maximum"]
@@ -291,9 +287,7 @@ def _parse_parameters(
             raise RecipeError(f"parameter {name!r} has a minimum greater than its maximum")
         if not minimum <= default <= maximum:
             raise RecipeError(f"parameter {name!r} default is outside its bounds")
-        parameters.append(
-            Parameter(name=name, minimum=minimum, maximum=maximum, default=default)
-        )
+        parameters.append(Parameter(name=name, minimum=minimum, maximum=maximum, default=default))
     return tuple(parameters)
 
 
@@ -328,9 +322,6 @@ def _matches(tokens: Sequence[str], trigger: str) -> bool:
         return False
     for start in range(len(tokens) - size + 1):
         window = tokens[start : start + size]
-        if all(
-            token.startswith(part)
-            for token, part in zip(window, expected, strict=True)
-        ):
+        if all(token.startswith(part) for token, part in zip(window, expected, strict=True)):
             return True
     return False

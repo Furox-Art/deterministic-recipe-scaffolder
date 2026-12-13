@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import keyword
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +28,8 @@ _MAX_SPEC_BYTES = 16 * 1024 * 1024
 def _check_expansion(data: Any) -> None:
     if expansion_exceeds(data):
         raise SpecError(
-            "spec expansion exceeds the supported node limit "
-            "(possible YAML alias amplification)")
+            "spec expansion exceeds the supported node limit (possible YAML alias amplification)"
+        )
 
 
 def load_spec(path: Path) -> dict[str, Any]:
@@ -67,10 +68,15 @@ def load_spec_text(text: str) -> dict[str, Any]:
     return validate_spec(data)
 
 
+@lru_cache(maxsize=1)
+def _spec_validator() -> Draft202012Validator:
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    return Draft202012Validator(schema)
+
+
 def validate_spec(data: dict[str, Any]) -> dict[str, Any]:
     """Validate against the JSON Schema, then apply semantic checks and defaults."""
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    validator = Draft202012Validator(schema)
+    validator = _spec_validator()
     errors = sorted(validator.iter_errors(data), key=_error_sort_key)
     if errors:
         details = "; ".join(_describe(error) for error in errors)

@@ -4,6 +4,9 @@
 [% if repository %]
 
 Repository: <https://github.com/[[ repository.owner ]]/[[ repository.name ]]>.
+[% if repository.private %]
+This repository is private.
+[% endif %]
 [% endif %]
 
 ## Requirements
