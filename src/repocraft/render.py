@@ -185,6 +185,10 @@ def template_environment() -> Environment:
         undefined=StrictUndefined,
         keep_trailing_newline=True,
         autoescape=False,
+        # Templates are packaged resources; with the process-wide cached
+        # environment, auto_reload would only re-stat every template file
+        # on each get_template call without ever seeing a change.
+        auto_reload=False,
         variable_start_string="[[",
         variable_end_string="]]",
         block_start_string="[%",
