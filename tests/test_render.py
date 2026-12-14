@@ -32,7 +32,11 @@ _EXPECTED_AUTHOR = '"Ada \\"\U0001d11e\\" \\\\ \\u007F\\u001F"'
 
 
 def _relative_files(root: Path) -> list[str]:
-    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file())
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    )
 
 
 def _spec(**overrides: object) -> dict[str, Any]:
