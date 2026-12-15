@@ -1311,7 +1311,7 @@ pyyaml==6.0.4 \
     # via
     #   deterministic-recipe-scaffolder (pyproject.toml)
     #   libcst
-pyyaml-ft==8.0.0 \
+pyyaml-ft==8.0.0 ; python_version == "3.13" \
     --hash=sha256:052561b89d5b2a8e1289f326d060e794c21fa068aa11255fe71d65baf18a632e \
     --hash=sha256:06237267dbcab70d4c0e9436d8f719f04a51123f0ca2694c00dd4b68c338e40b \
     --hash=sha256:0c947dce03954c7b5d38869ed4878b2e6ff1d44b08a0d84dc83fdad205ae39ab \
